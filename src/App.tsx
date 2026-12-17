@@ -78,6 +78,7 @@ export function App() {
   });
 
   const [view, setView] = useState<'landing' | 'chat'>('landing');
+  const [landingStep, setLandingStep] = useState<'welcome' | 'setup'>('welcome');
   const [chatPhase, setChatPhase] = useState<ChatScreenPhase>('searching');
   const [queueQuietZone, setQueueQuietZone] = useState(false);
   const [matchInfo, setMatchInfo] = useState<MatchFoundPayload | null>(null);
@@ -168,6 +169,16 @@ export function App() {
       setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
     });
 
+    socket.on(
+      'chat:messages_seen',
+      (payload: { messageIds: string[]; seenAt: number }) => {
+        const seenSet = new Set(payload.messageIds);
+        setMessages((prev) =>
+          prev.map((m) => (seenSet.has(m.id) ? { ...m, seenAt: payload.seenAt } : m)),
+        );
+      },
+    );
+
     socket.on('chat:typing', (payload: { isTyping: boolean }) => {
       setPartnerTyping(Boolean(payload.isTyping));
     });
@@ -199,10 +210,9 @@ export function App() {
         soundEngine.playFriend();
         setFriends((prev) => {
           if (prev.some((f) => f.anonId === payload.friendAnonId)) return prev;
-          const isDemo = payload.friendAnonId === 'demo_companion_bd';
           const entry: FriendEntry = {
             anonId: payload.friendAnonId,
-            nickname: isDemo ? 'Demo Stranger' : `Stranger #${prev.length + 1}`,
+            nickname: `Stranger #${prev.length + 1}`,
             addedAt: Date.now(),
             sharedInterests: payload.sharedInterests || [],
           };
@@ -237,7 +247,6 @@ export function App() {
     };
   }, [myAnonId, myPeerId]);
 
-  // Sync friends & blocked list to server whenever modified
   useEffect(() => {
     saveFriends(friends);
     saveBlockedIds(blockedIds);
@@ -288,10 +297,13 @@ export function App() {
   const handleCancelSearch = () => {
     socketRef.current?.emit('queue:leave');
     setView('landing');
+    setLandingStep('welcome');
   };
 
-  const handleStartDemo = () => {
-    socketRef.current?.emit('queue:start_demo', prefs);
+  const handleEditPrefsFromQueue = () => {
+    socketRef.current?.emit('queue:leave');
+    setView('landing');
+    setLandingStep('setup');
   };
 
   const handleGoHome = () => {
@@ -303,11 +315,11 @@ export function App() {
       }
     }
     setView('landing');
+    setLandingStep('welcome');
   };
 
   const handleNextChat = () => {
     socketRef.current?.emit('chat:next');
-    // Immediately re-enter queue for seamless next-stranger flow
     setChatPhase('searching');
     setMatchInfo(null);
     setMessages([]);
@@ -315,8 +327,13 @@ export function App() {
     socketRef.current?.emit('queue:join', prefs);
   };
 
+  const handleMarkSeen = useCallback((messageIds: string[]) => {
+    if (messageIds.length === 0) return;
+    socketRef.current?.emit('chat:seen', { messageIds });
+  }, []);
+
   const handleReportSubmit = (reason: ReportReason, details: string, alsoBlock: boolean) => {
-    if (alsoBlock && matchInfo?.partnerAnonId && !matchInfo.isDemoCompanion) {
+    if (alsoBlock && matchInfo?.partnerAnonId) {
       setBlockedIds((prev) =>
         prev.includes(matchInfo.partnerAnonId) ? prev : [...prev, matchInfo.partnerAnonId],
       );
@@ -359,7 +376,7 @@ export function App() {
 
   return (
     <div
-      className={`relative flex min-h-screen flex-col overflow-x-hidden ${themeStyle.bg} text-slate-100`}
+      className={`relative flex h-[100dvh] flex-col overflow-hidden ${themeStyle.bg} text-slate-100`}
     >
       {/* Subtle Ambient Background Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -372,7 +389,7 @@ export function App() {
         />
       </div>
 
-      <div className="relative z-10 flex min-h-screen flex-col">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         <Header
           stats={stats}
           connected={connected}
@@ -392,20 +409,26 @@ export function App() {
         />
 
         {view === 'landing' ? (
-          <LandingView
-            prefs={prefs}
-            onChangePrefs={handleChangePrefs}
-            ageConfirmed={ageConfirmed}
-            onToggleAgeConfirmed={handleToggleAgeConfirmed}
-            onStartChat={startSearching}
-            onOpenGuidelines={() => setGuidelinesOpen(true)}
-            uiLang={uiLang}
-            theme={theme}
-          />
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <LandingView
+              step={landingStep}
+              onChangeStep={setLandingStep}
+              stats={stats}
+              prefs={prefs}
+              onChangePrefs={handleChangePrefs}
+              ageConfirmed={ageConfirmed}
+              onToggleAgeConfirmed={handleToggleAgeConfirmed}
+              onStartChat={startSearching}
+              onOpenGuidelines={() => setGuidelinesOpen(true)}
+              uiLang={uiLang}
+              theme={theme}
+            />
+          </div>
         ) : (
           <ChatView
             phase={chatPhase}
             myPeerId={myPeerId}
+            stats={stats}
             queueQuietZone={queueQuietZone}
             matchInfo={matchInfo}
             messages={messages}
@@ -417,10 +440,11 @@ export function App() {
             uiLang={uiLang}
             theme={theme}
             onCancelSearch={handleCancelSearch}
-            onStartDemo={handleStartDemo}
+            onEditPrefs={handleEditPrefsFromQueue}
             onSendMessage={(text, replyToId) =>
               socketRef.current?.emit('chat:message', { text, replyToId })
             }
+            onMarkSeen={handleMarkSeen}
             onTypingChange={(isTyping) =>
               socketRef.current?.emit('chat:typing', { isTyping })
             }

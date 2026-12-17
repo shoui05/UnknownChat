@@ -23,6 +23,7 @@ export interface WireMessage {
   fromAnonId: string;
   text: string;
   timestamp: number;
+  seenAt?: number;
   replyTo?: {
     id: string;
     text: string;
@@ -45,7 +46,6 @@ export interface MatchFoundPayload {
   partnerMood: MoodId;
   partnerLanguage: ChatLanguagePref;
   isFriendMatch: boolean;
-  isDemoCompanion: boolean;
   icebreakerSuggestion: string;
 }
 

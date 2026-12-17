@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  CheckCheck,
   CornerUpLeft,
   Dices,
   Flame,
@@ -11,14 +12,16 @@ import {
   RefreshCw,
   Send,
   ShieldAlert,
-  Sparkles,
   SkipForward,
+  SlidersHorizontal,
+  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
 import {
   REACTION_EMOJIS,
   type FriendUnlockState,
+  type LiveStats,
   type MatchFoundPayload,
   type ThemeId,
   type UiLanguage,
@@ -31,6 +34,7 @@ export type ChatScreenPhase = 'searching' | 'connected' | 'ended';
 interface ChatViewProps {
   phase: ChatScreenPhase;
   myPeerId: string;
+  stats: LiveStats;
   queueQuietZone: boolean;
   matchInfo: MatchFoundPayload | null;
   messages: WireMessage[];
@@ -42,8 +46,9 @@ interface ChatViewProps {
   uiLang: UiLanguage;
   theme: ThemeId;
   onCancelSearch: () => void;
-  onStartDemo: () => void;
+  onEditPrefs: () => void;
   onSendMessage: (text: string, replyToId?: string) => void;
+  onMarkSeen: (messageIds: string[]) => void;
   onTypingChange: (isTyping: boolean) => void;
   onReactMessage: (messageId: string, emoji: string) => void;
   onSendCard: (kind: 'icebreaker' | 'would_you_rather' | 'truth_or_dare') => void;
@@ -58,6 +63,7 @@ interface ChatViewProps {
 export const ChatView: React.FC<ChatViewProps> = ({
   phase,
   myPeerId,
+  stats,
   queueQuietZone,
   matchInfo,
   messages,
@@ -69,8 +75,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   uiLang,
   theme,
   onCancelSearch,
-  onStartDemo,
+  onEditPrefs,
   onSendMessage,
+  onMarkSeen,
   onTypingChange,
   onReactMessage,
   onSendCard,
@@ -84,7 +91,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [inputText, setInputText] = useState('');
   const [replyTo, setReplyTo] = useState<WireMessage | null>(null);
   const [confirmNext, setConfirmNext] = useState(false);
-  const [activeReactMsgId, setActiveReactMsgId] = useState<string | null>(null);
+  const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
+  const [waitSeconds, setWaitSeconds] = useState(0);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -93,6 +101,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const copy = getCopy(uiLang);
   const themeStyle = THEME_CONFIG[theme];
+
+  // Track waiting timer while searching
+  useEffect(() => {
+    if (phase !== 'searching') {
+      setWaitSeconds(0);
+      return;
+    }
+    const start = Date.now();
+    const timer = window.setInterval(() => {
+      setWaitSeconds(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [phase]);
 
   // Auto-scroll on new messages or typing
   useEffect(() => {
@@ -104,9 +125,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (phase === 'connected') {
       setConfirmNext(false);
       setReplyTo(null);
+      setActiveActionMsgId(null);
       setTimeout(() => inputRef.current?.focus(), 80);
     }
   }, [phase, matchInfo?.roomId]);
+
+  // Emit Seen receipt for unseen partner messages when tab is visible
+  const unseenPartnerIds = useMemo(
+    () =>
+      messages
+        .filter((m) => m.fromPeerId !== myPeerId && !m.seenAt)
+        .map((m) => m.id),
+    [messages, myPeerId],
+  );
+
+  useEffect(() => {
+    if (phase !== 'connected' || unseenPartnerIds.length === 0) return;
+    const emitIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        onMarkSeen(unseenPartnerIds);
+      }
+    };
+    emitIfVisible();
+    document.addEventListener('visibilitychange', emitIfVisible);
+    window.addEventListener('focus', emitIfVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', emitIfVisible);
+      window.removeEventListener('focus', emitIfVisible);
+    };
+  }, [phase, unseenPartnerIds, onMarkSeen]);
 
   // Double-Esc shortcut for Next
   useEffect(() => {
@@ -155,11 +202,33 @@ export const ChatView: React.FC<ChatViewProps> = ({
     inputRef.current?.focus();
   };
 
-  // SEARCHING SCREEN
+  // Identify latest own message ID and latest seen own message ID for clean Sent/Seen status
+  const lastMyMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].fromPeerId === myPeerId && !messages[i].card) {
+        return messages[i].id;
+      }
+    }
+    return null;
+  }, [messages, myPeerId]);
+
+  const lastSeenMyMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].fromPeerId === myPeerId && !messages[i].card && messages[i].seenAt) {
+        return messages[i].id;
+      }
+    }
+    return null;
+  }, [messages, myPeerId]);
+
+  // SEARCHING SCREEN (Pure Production, Zero Demo)
   if (phase === 'searching') {
+    const mins = Math.floor(waitSeconds / 60);
+    const secs = String(waitSeconds % 60).padStart(2, '0');
+
     return (
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-8">
-        <div className="relative w-full max-w-md rounded-3xl border border-white/12 bg-slate-900/70 p-7 text-center shadow-2xl backdrop-blur-2xl">
+      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-4 py-6">
+        <div className="w-full rounded-3xl border border-white/12 bg-slate-900/75 p-6 text-center shadow-2xl backdrop-blur-2xl sm:p-8">
           <div className="relative mx-auto flex h-24 w-24 items-center justify-center">
             <span className="animate-radar absolute inset-0 rounded-full border border-emerald-400/50" />
             <span
@@ -171,10 +240,26 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           </div>
 
-          <h2 className="mt-6 text-xl font-bold text-white">{copy.searchingTitle}</h2>
-          <p className="mt-2 text-xs leading-relaxed text-slate-400 sm:text-sm">
+          <h2 className="mt-5 text-lg font-bold text-white sm:text-xl">{copy.searchingTitle}</h2>
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-400 sm:text-sm">
             {copy.searchingSub}
           </p>
+
+          <div className="mt-4 inline-flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-xs text-slate-300">
+            <span className="font-mono-code font-semibold text-white">
+              {mins}:{secs}
+            </span>
+            <span className="text-slate-600">•</span>
+            <span>
+              <strong className="font-mono-code text-emerald-400">{stats.onlineUsers}</strong>{' '}
+              {copy.onlineNow}
+            </span>
+            <span className="text-slate-600">•</span>
+            <span>
+              <strong className="font-mono-code text-slate-200">{stats.waitingInQueue}</strong>{' '}
+              {copy.inQueue}
+            </span>
+          </div>
 
           {queueQuietZone && (
             <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-left text-xs text-amber-200">
@@ -183,20 +268,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
           )}
 
-          <div className="mt-6 flex flex-col gap-2.5">
+          <div className="mt-6 grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={onStartDemo}
-              className={`flex items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-xs font-bold transition hover:brightness-110 ${themeStyle.accentSoft}`}
+              onClick={onEditPrefs}
+              className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.1]"
             >
-              <Sparkles className="h-4 w-4" />
-              <span>{copy.tryDemoBtn}</span>
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{copy.editPrefs}</span>
             </button>
-
             <button
               type="button"
               onClick={onCancelSearch}
-              className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
+              className="min-h-[42px] rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
             >
               {copy.cancelSearch}
             </button>
@@ -210,36 +294,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const progressPct = Math.min(100, Math.round((unlockState.totalMessages / 10) * 100));
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col overflow-hidden px-2 py-2 sm:px-5 sm:py-4">
-      <div className="flex flex-1 flex-col overflow-hidden rounded-3xl border border-white/12 bg-slate-900/65 shadow-2xl backdrop-blur-2xl">
+    <main className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden sm:px-5 sm:py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-white/12 bg-slate-900/65 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border">
         {/* Top Chat Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/45 px-3 py-2.5 sm:px-5">
-          <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/55 px-3 py-2 sm:px-4">
+          <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={onGoHome}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.1] hover:text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.1] hover:text-white"
               title={copy.backHome}
             >
               <ArrowLeft className="h-4 w-4" />
             </button>
 
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
                 <span
-                  className={`h-2 w-2 rounded-full ${
+                  className={`h-2 w-2 shrink-0 rounded-full ${
                     phase === 'connected' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
                   }`}
                 />
-                <span className="text-xs font-bold text-white sm:text-sm">
+                <span className="truncate text-xs font-bold text-white sm:text-sm">
                   {matchInfo?.isFriendMatch
                     ? copy.connectedFriendBanner
-                    : matchInfo?.isDemoCompanion
-                      ? copy.connectedDemoBanner
-                      : copy.connectedBanner}
+                    : copy.connectedBanner}
                 </span>
                 {partnerMoodObj && (
-                  <span className="hidden rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[11px] text-slate-300 sm:inline-flex">
+                  <span className="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[11px] text-slate-300 md:inline-flex">
                     {partnerMoodObj.emoji}{' '}
                     {uiLang === 'bn' ? partnerMoodObj.bn : partnerMoodObj.en}
                   </span>
@@ -247,12 +329,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
 
               {matchInfo && matchInfo.sharedInterests.length > 0 && (
-                <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-400">
-                  <span>{copy.sharedWithYou}</span>
-                  {matchInfo.sharedInterests.map((tag) => (
+                <div className="mt-0.5 flex items-center gap-1 overflow-hidden text-[10px] text-slate-400">
+                  <span className="shrink-0">{copy.sharedWithYou}</span>
+                  {matchInfo.sharedInterests.slice(0, 3).map((tag) => (
                     <span
                       key={tag}
-                      className="rounded-md bg-white/[0.08] px-1.5 py-0.2 text-[10px] font-medium text-slate-200"
+                      className="truncate rounded bg-white/[0.08] px-1.5 py-0.2 font-medium text-slate-200"
                     >
                       #{tag}
                     </span>
@@ -263,12 +345,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
 
           {/* Right Action Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Not Strangers Anymore Unlock Pill */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {/* Friend Unlock */}
             {phase === 'connected' && !matchInfo?.isFriendMatch && (
               <div>
                 {unlockState.becameFriends ? (
-                  <span className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 text-[11px] font-bold text-emerald-300">
+                  <span className="inline-flex h-9 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-[11px] font-bold text-emerald-300">
                     <Check className="h-3.5 w-3.5" />
                     <span className="hidden sm:inline">{copy.friendUnlocked}</span>
                   </span>
@@ -277,7 +359,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     type="button"
                     onClick={onRequestFriend}
                     disabled={unlockState.iRequested}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-bold transition ${
                       unlockState.partnerRequested
                         ? 'animate-pulse border-amber-400/60 bg-amber-500/20 text-amber-200'
                         : unlockState.iRequested
@@ -286,7 +368,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     }`}
                   >
                     <UserPlus className="h-3.5 w-3.5" />
-                    <span>
+                    <span className="hidden xs:inline sm:inline">
                       {unlockState.partnerRequested
                         ? copy.friendPartnerWaiting
                         : unlockState.iRequested
@@ -296,11 +378,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   </button>
                 ) : (
                   <div
-                    className="hidden items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] text-slate-400 sm:flex"
-                    title={`${unlockState.totalMessages}/10 messages`}
+                    className="hidden items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-[11px] text-slate-400 md:flex"
+                    title={`${unlockState.totalMessages}/10`}
                   >
                     <span>{copy.friendProgress}</span>
-                    <div className="h-1.5 w-12 overflow-hidden rounded-full bg-white/10">
+                    <div className="h-1.5 w-10 overflow-hidden rounded-full bg-white/10">
                       <div
                         className="h-full rounded-full bg-emerald-400 transition-all duration-300"
                         style={{ width: `${progressPct}%` }}
@@ -312,11 +394,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
 
             {/* Report */}
-            {phase === 'connected' && !matchInfo?.isDemoCompanion && (
+            {phase === 'connected' && (
               <button
                 type="button"
                 onClick={onOpenReport}
-                className="flex h-8 items-center gap-1 rounded-xl border border-rose-500/25 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
+                className="flex h-9 items-center gap-1 rounded-xl border border-rose-500/25 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20"
                 title={copy.reportBtn}
               >
                 <ShieldAlert className="h-3.5 w-3.5" />
@@ -329,12 +411,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={handleNextClick}
-                className={`flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
                   confirmNext
                     ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                     : 'border-white/15 bg-white/[0.08] text-white hover:bg-white/[0.15]'
                 }`}
-                title="Press Esc twice or click twice"
+                title="Click twice or press Esc twice"
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>{confirmNext ? copy.nextConfirm : copy.nextBtn}</span>
@@ -345,7 +427,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Error / Moderation Alert Banner */}
         {errorBanner && (
-          <div className="flex items-center gap-2 border-b border-rose-500/30 bg-rose-500/15 px-4 py-2 text-xs font-medium text-rose-200">
+          <div className="flex shrink-0 items-center gap-2 border-b border-rose-500/30 bg-rose-500/15 px-4 py-2 text-xs font-medium text-rose-200">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
             <span>{errorBanner}</span>
           </div>
@@ -353,13 +435,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Messages Stream */}
         <div
-          className={`relative flex-1 overflow-y-auto px-3 py-4 sm:px-5 ${
+          onClick={() => setActiveActionMsgId(null)}
+          className={`relative min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4 ${
             privacyBlur ? 'select-none blur-md transition duration-200' : 'transition duration-200'
           }`}
         >
           {/* Icebreaker welcome hint */}
           {matchInfo && messages.length === 0 && (
-            <div className="mx-auto my-6 max-w-md rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-center">
+            <div className="mx-auto my-4 max-w-md rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-center">
               <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 {copy.icebreakerTip}
               </p>
@@ -368,21 +451,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </p>
               <button
                 type="button"
-                onClick={() => onSendMessage(matchInfo.icebreakerSuggestion)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSendMessage(matchInfo.icebreakerSuggestion);
+                }}
                 className={`mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${themeStyle.accentSoft}`}
               >
                 <Send className="h-3 w-3" />
-                <span>Send this icebreaker</span>
+                <span>Send Icebreaker</span>
               </button>
             </div>
           )}
 
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             {messages.map((msg) => {
               const isMe = msg.fromPeerId === myPeerId;
               const reactionEntries = Object.entries(msg.reactions || {});
+              const isActionOpen = activeActionMsgId === msg.id;
 
-              // Interactive Prompt Card
               if (msg.card) {
                 const totalVotes = msg.card.votes
                   ? (msg.card.votes[0]?.length || 0) + (msg.card.votes[1]?.length || 0)
@@ -390,13 +476,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                 return (
                   <div key={msg.id} className="animate-msg-in flex justify-center py-1">
-                    <div className="w-full max-w-md rounded-2xl border border-white/15 bg-gradient-to-b from-white/[0.08] to-white/[0.03] p-4 shadow-lg">
-                      <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    <div className="w-full max-w-md rounded-2xl border border-white/15 bg-gradient-to-b from-white/[0.08] to-white/[0.03] p-3.5 shadow-lg sm:p-4">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         <span className="inline-flex items-center gap-1.5">
                           <Dices className={`h-3.5 w-3.5 ${themeStyle.accentText}`} />
                           {msg.card.type.replace(/_/g, ' ')}
                         </span>
-                        <span>{isMe ? 'You dropped' : 'Stranger dropped'}</span>
+                        <span>{isMe ? 'You' : 'Stranger'}</span>
                       </div>
 
                       <p className="mt-2 text-sm font-semibold text-white">{msg.card.title}</p>
@@ -415,7 +501,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                                 key={opt}
                                 type="button"
                                 disabled={phase !== 'connected'}
-                                onClick={() => onVoteCard(msg.id, idx)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onVoteCard(msg.id, idx);
+                                }}
                                 className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs font-medium transition ${
                                   iVoted
                                     ? `${themeStyle.accentSoft}`
@@ -451,7 +540,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 );
               }
 
-              // Standard Chat Bubble
+              const showSentStatus = isMe && msg.id === lastMyMsgId && !msg.seenAt;
+              const showSeenStatus = isMe && msg.id === lastSeenMyMsgId;
+
               return (
                 <div
                   key={msg.id}
@@ -460,16 +551,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }`}
                 >
                   <div
-                    className={`flex max-w-[84%] items-end gap-1.5 sm:max-w-[72%] ${
+                    className={`flex max-w-[86%] items-end gap-1.5 sm:max-w-[72%] ${
                       isMe ? 'flex-row-reverse' : 'flex-row'
                     }`}
                   >
                     {/* Bubble */}
                     <div
-                      onClick={() =>
-                        setActiveReactMsgId((cur) => (cur === msg.id ? null : msg.id))
-                      }
-                      className={`cursor-pointer rounded-2xl border px-3.5 py-2.5 text-sm leading-relaxed shadow-sm transition ${
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveActionMsgId((cur) => (cur === msg.id ? null : msg.id));
+                      }}
+                      className={`cursor-pointer rounded-2xl border px-3.5 py-2 text-sm leading-relaxed shadow-sm transition ${
                         isMe
                           ? `bg-gradient-to-br rounded-br-sm ${themeStyle.bubbleMe}`
                           : 'rounded-bl-sm border-white/10 bg-white/[0.07] text-slate-100'
@@ -488,7 +580,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                       <div
                         className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${
-                          isMe ? 'text-white/70' : 'text-slate-400'
+                          isMe ? 'text-white/75' : 'text-slate-400'
                         }`}
                       >
                         <span>
@@ -497,53 +589,68 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             minute: '2-digit',
                           })}
                         </span>
+                        {isMe &&
+                          (msg.seenAt ? (
+                            <CheckCheck className="h-3.5 w-3.5 text-cyan-200" />
+                          ) : (
+                            <Check className="h-3 w-3 text-white/70" />
+                          ))}
                       </div>
                     </div>
 
-                    {/* Hover / Active Quick Actions */}
+                    {/* Desktop hover reply */}
                     {phase === 'connected' && (
-                      <div
-                        className={`flex items-center gap-1 transition ${
-                          activeReactMsgId === msg.id
-                            ? 'opacity-100'
-                            : 'opacity-0 group-hover:opacity-100'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setReplyTo(msg);
+                          inputRef.current?.focus();
+                        }}
+                        className="hidden h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-slate-900/90 text-slate-300 opacity-0 transition hover:text-white group-hover:opacity-100 sm:flex"
+                        title="Reply"
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setReplyTo(msg);
-                            inputRef.current?.focus();
-                          }}
-                          className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/10 bg-slate-900/90 text-slate-300 hover:text-white"
-                          title="Reply"
-                        >
-                          <CornerUpLeft className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                        <CornerUpLeft className="h-3.5 w-3.5" />
+                      </button>
                     )}
                   </div>
 
-                  {/* Quick Reaction Tray when message tapped */}
-                  {phase === 'connected' && activeReactMsgId === msg.id && (
-                    <div className="mt-1 flex items-center gap-1 rounded-full border border-white/12 bg-slate-900/95 px-2 py-1 shadow-xl">
+                  {/* Mobile + Desktop tap action bar (Reply + Emoji Reactions) */}
+                  {phase === 'connected' && isActionOpen && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-1.5 flex items-center gap-1 rounded-full border border-white/15 bg-slate-900/95 px-2 py-1 shadow-xl"
+                    >
                       {REACTION_EMOJIS.map((emoji) => (
                         <button
                           key={emoji}
                           type="button"
                           onClick={() => {
                             onReactMessage(msg.id, emoji);
-                            setActiveReactMsgId(null);
+                            setActiveActionMsgId(null);
                           }}
                           className="rounded-full p-1 text-sm transition hover:scale-125 hover:bg-white/10"
                         >
                           {emoji}
                         </button>
                       ))}
+                      <span className="mx-0.5 h-4 w-px bg-white/15" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReplyTo(msg);
+                          setActiveActionMsgId(null);
+                          inputRef.current?.focus();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold text-slate-200 hover:bg-white/10"
+                      >
+                        <CornerUpLeft className="h-3 w-3" />
+                        <span>Reply</span>
+                      </button>
                     </div>
                   )}
 
-                  {/* Existing Reactions */}
+                  {/* Reactions */}
                   {reactionEntries.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1 px-1">
                       {reactionEntries.map(([emoji, peerIds]) => {
@@ -553,7 +660,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             key={emoji}
                             type="button"
                             disabled={phase !== 'connected'}
-                            onClick={() => onReactMessage(msg.id, emoji)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onReactMessage(msg.id, emoji);
+                            }}
                             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition ${
                               iReacted
                                 ? 'border-emerald-400/50 bg-emerald-500/20 text-white'
@@ -566,6 +676,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         );
                       })}
                     </div>
+                  )}
+
+                  {/* Crisp Sent / Seen label under latest message */}
+                  {(showSeenStatus || showSentStatus) && (
+                    <span
+                      className={`mt-0.5 px-1 text-[10px] font-medium ${
+                        showSeenStatus ? 'text-cyan-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {showSeenStatus ? copy.seenLabel : copy.sentLabel}
+                    </span>
                   )}
                 </div>
               );
@@ -611,7 +732,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={onFindNew}
-                    className={`inline-flex items-center gap-2 rounded-xl bg-gradient-to-r px-4 py-2.5 text-xs font-extrabold shadow-lg transition ${themeStyle.accentBtn}`}
+                    className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r px-4 py-2 text-xs font-extrabold shadow-lg transition ${themeStyle.accentBtn}`}
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
                     <span>{copy.newMatch}</span>
@@ -619,7 +740,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   <button
                     type="button"
                     onClick={onGoHome}
-                    className="rounded-xl border border-white/12 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.1] hover:text-white"
+                    className="min-h-[42px] rounded-xl border border-white/12 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/[0.1] hover:text-white"
                   >
                     {copy.backHome}
                   </button>
@@ -631,10 +752,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         </div>
 
-        {/* Bottom Composer Area */}
+        {/* Bottom Composer Area (Pinned cleanly above mobile keyboard) */}
         {phase === 'connected' && (
-          <div className="border-t border-white/[0.08] bg-slate-950/55 px-3 py-2.5 sm:px-4">
-            {/* Reply Preview */}
+          <div className="shrink-0 border-t border-white/[0.08] bg-slate-950/70 px-2.5 py-2 sm:px-4 sm:py-2.5">
             {replyTo && (
               <div className="mb-2 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs text-slate-300">
                 <div className="flex items-center gap-2 truncate">
@@ -656,7 +776,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
 
             {/* Quick Prompt Cards Launcher */}
-            <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px]">
+            <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-[11px]">
               <span className="shrink-0 font-semibold text-slate-500">{copy.cardsLabel}</span>
               <button
                 type="button"
@@ -693,7 +813,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 onChange={(e) => handleInputChange(e.target.value)}
                 placeholder={copy.sendPlaceholder}
                 maxLength={1000}
-                className={`flex-1 rounded-2xl border border-white/12 bg-slate-900/90 px-4 py-3 text-sm text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 ${themeStyle.ring}`}
+                className={`min-h-[44px] flex-1 rounded-2xl border border-white/12 bg-slate-900/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 sm:px-4 ${themeStyle.ring}`}
               />
               <button
                 type="submit"

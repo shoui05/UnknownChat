@@ -17,7 +17,6 @@ import {
   recordModerationReport,
   sanitizeAndFilterMessage,
 } from './moderation';
-import { generateDemoReply } from './demoCompanion';
 
 interface UserSession {
   socketId: string;
@@ -36,19 +35,14 @@ interface UserSession {
 interface ChatRoom {
   id: string;
   peerA: string; // socketId
-  peerB: string | null; // null if demo companion
-  isDemoCompanion: boolean;
+  peerB: string; // socketId
   isFriendMatch: boolean;
-  demoPeerId: string;
-  demoAnonId: string;
-  demoMsgCount: number;
   sharedInterests: string[];
   languagePref: MatchPreferences['languagePref'];
   messages: WireMessage[];
   msgCountByPeerId: Map<string, number>;
   friendRequests: Set<string>; // socketIds
   becameFriends: boolean;
-  demoTimers: Set<NodeJS.Timeout>;
 }
 
 interface PendingInvite {
@@ -62,8 +56,6 @@ interface PendingInvite {
 
 const MAX_ROOM_MESSAGES = 200;
 const INTEREST_WAIT_WINDOW_MS = 4000;
-const DEMO_COMPANION_ANON_ID = 'demo_companion_bd';
-const DEMO_COMPANION_PEER_ID = 'demo_peer_bd';
 
 export class MatchmakerEngine {
   private io: Server;
@@ -78,12 +70,10 @@ export class MatchmakerEngine {
   constructor(io: Server) {
     this.io = io;
 
-    // Periodically sweep queue so users waiting > 4s without exact interest match still pair smoothly
     this.queueSweepInterval = setInterval(() => {
       this.tryMatchQueue();
     }, 1200);
 
-    // Broadcast live stats periodically
     this.statsInterval = setInterval(() => {
       this.broadcastStats();
     }, 4000);
@@ -187,20 +177,6 @@ export class MatchmakerEngine {
       this.broadcastStats();
     });
 
-    socket.on('queue:start_demo', (prefs: MatchPreferences) => {
-      const session = this.sessions.get(socket.id);
-      if (!session) return;
-
-      this.removeFromQueue(socket.id);
-      if (session.roomId) {
-        this.endRoom(session.roomId, socket.id, 'you_left');
-      }
-
-      const norm = this.normalizePrefs(prefs);
-      this.createDemoRoom(session, norm);
-      this.broadcastStats();
-    });
-
     socket.on('chat:message', (payload: { text: string; replyToId?: string }) => {
       const session = this.sessions.get(socket.id);
       if (!session || !session.roomId) return;
@@ -256,9 +232,32 @@ export class MatchmakerEngine {
 
       this.emitToRoom(room, 'chat:message', msg);
       this.broadcastFriendUnlockState(room);
+    });
 
-      if (room.isDemoCompanion) {
-        this.scheduleDemoReply(room, session, msg);
+    socket.on('chat:seen', (payload?: { messageIds?: string[] }) => {
+      const session = this.sessions.get(socket.id);
+      if (!session || !session.roomId) return;
+      const room = this.rooms.get(session.roomId);
+      if (!room) return;
+
+      const targetIds = Array.isArray(payload?.messageIds) ? new Set(payload.messageIds) : null;
+      const seenAt = Date.now();
+      const updatedIds: string[] = [];
+
+      for (const m of room.messages) {
+        if (m.fromPeerId !== session.peerId && !m.seenAt) {
+          if (!targetIds || targetIds.has(m.id)) {
+            m.seenAt = seenAt;
+            updatedIds.push(m.id);
+          }
+        }
+      }
+
+      if (updatedIds.length > 0) {
+        this.emitToRoom(room, 'chat:messages_seen', {
+          messageIds: updatedIds,
+          seenAt,
+        });
       }
     });
 
@@ -266,7 +265,7 @@ export class MatchmakerEngine {
       const session = this.sessions.get(socket.id);
       if (!session || !session.roomId) return;
       const room = this.rooms.get(session.roomId);
-      if (!room || room.isDemoCompanion) return;
+      if (!room) return;
 
       const partnerId = this.getPartnerSocketId(room, socket.id);
       if (partnerId) {
@@ -337,17 +336,6 @@ export class MatchmakerEngine {
         room.messages.shift();
       }
       this.emitToRoom(room, 'chat:message', msg);
-
-      if (room.isDemoCompanion && msg.card?.options) {
-        const timer = setTimeout(() => {
-          room.demoTimers.delete(timer);
-          if (!this.rooms.has(room.id) || !msg.card?.votes) return;
-          const choice = Math.random() > 0.5 ? 0 : 1;
-          msg.card.votes[choice] = [...(msg.card.votes[choice] || []), room.demoPeerId];
-          this.emitToRoom(room, 'chat:message_update', msg);
-        }, 1200);
-        room.demoTimers.add(timer);
-      }
     });
 
     socket.on('chat:card_vote', (payload: { messageId: string; optionIndex: number }) => {
@@ -388,19 +376,17 @@ export class MatchmakerEngine {
         if (!room) return;
 
         const partnerSession = this.getPartnerSession(room, socket.id);
-        const reportedAnonId = partnerSession ? partnerSession.anonId : room.demoAnonId;
-
-        if (!room.isDemoCompanion && partnerSession) {
+        if (partnerSession) {
           recordModerationReport({
             roomId: room.id,
             reporterAnonId: session.anonId,
-            reportedAnonId,
+            reportedAnonId: partnerSession.anonId,
             reason: payload?.reason || 'other',
             details: payload?.details,
             roomMessages: room.messages,
           });
           if (payload?.alsoBlock) {
-            session.blockedIds.add(reportedAnonId);
+            session.blockedIds.add(partnerSession.anonId);
           }
         }
 
@@ -419,16 +405,6 @@ export class MatchmakerEngine {
       if (!unlock.unlocked) return;
 
       room.friendRequests.add(socket.id);
-
-      if (room.isDemoCompanion) {
-        room.becameFriends = true;
-        socket.emit('friend:accepted', {
-          friendAnonId: room.demoAnonId,
-          sharedInterests: room.sharedInterests,
-        });
-        this.broadcastFriendUnlockState(room);
-        return;
-      }
 
       const partnerSession = this.getPartnerSession(room, socket.id);
       if (!partnerSession) return;
@@ -458,13 +434,6 @@ export class MatchmakerEngine {
       if (!session || !payload?.toAnonId) return;
 
       const targetAnonId = String(payload.toAnonId);
-      if (targetAnonId === DEMO_COMPANION_ANON_ID) {
-        this.removeFromQueue(socket.id);
-        if (session.roomId) this.endRoom(session.roomId, socket.id, 'you_left');
-        this.createDemoRoom(session, session.queuePrefs || { languagePref: 'any', mood: 'chill', interests: ['Adda'] }, true);
-        return;
-      }
-
       const targetSockets = this.socketsByAnon.get(targetAnonId);
       if (!targetSockets || targetSockets.size === 0) {
         socket.emit('invite:status', {
@@ -475,7 +444,6 @@ export class MatchmakerEngine {
         return;
       }
 
-      // Prefer an idle socket (not in a room)
       let targetSession: UserSession | undefined;
       for (const sid of targetSockets) {
         const cand = this.sessions.get(sid);
@@ -560,7 +528,6 @@ export class MatchmakerEngine {
         return;
       }
 
-      // Accept & connect both immediately
       this.removeFromQueue(sender.socketId);
       this.removeFromQueue(session.socketId);
       if (sender.roomId) this.endRoom(sender.roomId, sender.socketId, 'you_left');
@@ -658,27 +625,21 @@ export class MatchmakerEngine {
         const b = this.sessions.get(idB);
         if (!b || !b.queuePrefs) continue;
 
-        // Prevent same user in two tabs from matching themselves in production,
-        // while allowing multi-tab testing on localhost.
         if (a.anonId === b.anonId && !(a.isLocalDev && b.isLocalDev)) {
           continue;
         }
         if (a.peerId === b.peerId) continue;
 
-        // Block check
         if (a.blockedIds.has(b.anonId) || b.blockedIds.has(a.anonId)) continue;
 
-        // Quiet Zone isolation
         const bQuiet = isInQuietZone(b.anonId);
         if (aQuiet !== bQuiet) continue;
 
-        // Language compatibility
         const langA = a.queuePrefs.languagePref;
         const langB = b.queuePrefs.languagePref;
         const langCompatible = langA === 'any' || langB === 'any' || langA === langB;
         if (!langCompatible && aWaitedMs < 12000) continue;
 
-        // Avoid instant re-match after hitting Next unless waiting >= 5s
         const justEndedTogether =
           a.lastPartnerPeerId === b.peerId &&
           now - a.lastMatchEndedAt < 5000 &&
@@ -688,7 +649,6 @@ export class MatchmakerEngine {
         const shared = this.computeSharedInterests(a.queuePrefs.interests, b.queuePrefs.interests);
         const sameMood = a.queuePrefs.mood === b.queuePrefs.mood ? 1 : 0;
 
-        // If user has interests and no overlap yet, wait briefly (up to 4s) for a better match
         const bWaitedMs = now - b.queueJoinedAt;
         const eitherHasInterests =
           a.queuePrefs.interests.length > 0 && b.queuePrefs.interests.length > 0;
@@ -755,18 +715,13 @@ export class MatchmakerEngine {
       id: roomId,
       peerA: a.socketId,
       peerB: b.socketId,
-      isDemoCompanion: false,
       isFriendMatch,
-      demoPeerId: '',
-      demoAnonId: '',
-      demoMsgCount: 0,
       sharedInterests,
       languagePref: effectiveLang,
       messages: [],
       msgCountByPeerId: new Map(),
       friendRequests: new Set(),
       becameFriends: isFriendMatch,
-      demoTimers: new Set(),
     };
 
     a.roomId = roomId;
@@ -785,7 +740,6 @@ export class MatchmakerEngine {
       partnerMood: prefsB.mood,
       partnerLanguage: prefsB.languagePref,
       isFriendMatch,
-      isDemoCompanion: false,
       icebreakerSuggestion: icebreaker,
     };
 
@@ -797,7 +751,6 @@ export class MatchmakerEngine {
       partnerMood: prefsA.mood,
       partnerLanguage: prefsA.languagePref,
       isFriendMatch,
-      isDemoCompanion: false,
       icebreakerSuggestion: icebreaker,
     };
 
@@ -809,109 +762,6 @@ export class MatchmakerEngine {
     this.notifyFriendsOfPresence(b.anonId);
   }
 
-  private createDemoRoom(
-    a: UserSession,
-    prefs: MatchPreferences,
-    isFriendMatch = false,
-  ): void {
-    const roomId = `demo_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const room: ChatRoom = {
-      id: roomId,
-      peerA: a.socketId,
-      peerB: null,
-      isDemoCompanion: true,
-      isFriendMatch,
-      demoPeerId: DEMO_COMPANION_PEER_ID,
-      demoAnonId: DEMO_COMPANION_ANON_ID,
-      demoMsgCount: 0,
-      sharedInterests: prefs.interests.slice(0, 3),
-      languagePref: prefs.languagePref,
-      messages: [],
-      msgCountByPeerId: new Map(),
-      friendRequests: new Set(),
-      becameFriends: isFriendMatch,
-      demoTimers: new Set(),
-    };
-
-    a.roomId = roomId;
-    a.queuePrefs = null;
-    this.rooms.set(roomId, room);
-
-    const payload: MatchFoundPayload = {
-      roomId,
-      partnerPeerId: DEMO_COMPANION_PEER_ID,
-      partnerAnonId: DEMO_COMPANION_ANON_ID,
-      sharedInterests: room.sharedInterests,
-      partnerMood: prefs.mood,
-      partnerLanguage: prefs.languagePref,
-      isFriendMatch,
-      isDemoCompanion: true,
-      icebreakerSuggestion: pickIcebreaker(prefs.languagePref),
-    };
-
-    this.io.to(a.socketId).emit('match:found', payload);
-    this.broadcastFriendUnlockState(room);
-    this.notifyFriendsOfPresence(a.anonId);
-
-    // Send a warm initial greeting from Demo Companion
-    const greetTimer = setTimeout(() => {
-      room.demoTimers.delete(greetTimer);
-      if (!this.rooms.has(room.id)) return;
-      const greetText =
-        prefs.languagePref === 'bn'
-          ? 'হাই! আমি ডেমো স্ট্রেঞ্জার—রিয়েল স্ট্রেঞ্জারের জন্য অপেক্ষা না করেই আপনি সব ফিচার (রিয়্যাকশন, রিপ্লাই, গেম কার্ড, অ্যাড ফ্রেন্ড) টেস্ট করতে পারেন! কেমন আছেন?'
-          : 'Hey! I am the Demo Stranger so you can test reactions, replies, prompt cards, and friend unlock right away. How is your day going?';
-
-      const msg: WireMessage = {
-        id: `dm_${Date.now()}`,
-        fromPeerId: room.demoPeerId,
-        fromAnonId: room.demoAnonId,
-        text: greetText,
-        timestamp: Date.now(),
-        reactions: {},
-      };
-      room.messages.push(msg);
-      room.msgCountByPeerId.set(room.demoPeerId, 1);
-      this.io.to(a.socketId).emit('chat:message', msg);
-      this.broadcastFriendUnlockState(room);
-    }, 650);
-    room.demoTimers.add(greetTimer);
-  }
-
-  private scheduleDemoReply(room: ChatRoom, user: UserSession, userMsg: WireMessage): void {
-    const typingStart = setTimeout(() => {
-      room.demoTimers.delete(typingStart);
-      if (!this.rooms.has(room.id)) return;
-      this.io.to(user.socketId).emit('chat:typing', { isTyping: true });
-    }, 350);
-    room.demoTimers.add(typingStart);
-
-    const replyTimer = setTimeout(() => {
-      room.demoTimers.delete(replyTimer);
-      if (!this.rooms.has(room.id)) return;
-      this.io.to(user.socketId).emit('chat:typing', { isTyping: false });
-
-      room.demoMsgCount += 1;
-      const replyText = generateDemoReply(userMsg.text, room.languagePref, room.demoMsgCount);
-
-      const replyMsg: WireMessage = {
-        id: `dm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        fromPeerId: room.demoPeerId,
-        fromAnonId: room.demoAnonId,
-        text: replyText,
-        timestamp: Date.now(),
-        reactions: {},
-      };
-      room.messages.push(replyMsg);
-      const prev = room.msgCountByPeerId.get(room.demoPeerId) || 0;
-      room.msgCountByPeerId.set(room.demoPeerId, prev + 1);
-
-      this.io.to(user.socketId).emit('chat:message', replyMsg);
-      this.broadcastFriendUnlockState(room);
-    }, 1150);
-    room.demoTimers.add(replyTimer);
-  }
-
   private endRoom(
     roomId: string,
     initiatorSocketId: string,
@@ -920,13 +770,8 @@ export class MatchmakerEngine {
     const room = this.rooms.get(roomId);
     if (!room) return;
 
-    for (const timer of room.demoTimers) {
-      clearTimeout(timer);
-    }
-    room.demoTimers.clear();
-
     const sessionA = this.sessions.get(room.peerA);
-    const sessionB = room.peerB ? this.sessions.get(room.peerB) : undefined;
+    const sessionB = this.sessions.get(room.peerB);
 
     const now = Date.now();
     if (sessionA) {
@@ -940,7 +785,6 @@ export class MatchmakerEngine {
       if (sessionA) sessionB.lastPartnerPeerId = sessionA.peerId;
     }
 
-    // Traceless wipe: drop in-memory messages immediately
     room.messages.length = 0;
     this.rooms.delete(roomId);
 
@@ -966,22 +810,18 @@ export class MatchmakerEngine {
     }
   }
 
-  private getPartnerSocketId(room: ChatRoom, socketId: string): string | null {
-    if (room.peerA === socketId) return room.peerB;
-    if (room.peerB === socketId) return room.peerA;
-    return null;
+  private getPartnerSocketId(room: ChatRoom, socketId: string): string {
+    return room.peerA === socketId ? room.peerB : room.peerA;
   }
 
   private getPartnerSession(room: ChatRoom, socketId: string): UserSession | undefined {
     const partnerId = this.getPartnerSocketId(room, socketId);
-    return partnerId ? this.sessions.get(partnerId) : undefined;
+    return this.sessions.get(partnerId);
   }
 
   private emitToRoom(room: ChatRoom, event: string, payload: unknown): void {
     this.io.to(room.peerA).emit(event, payload);
-    if (room.peerB) {
-      this.io.to(room.peerB).emit(event, payload);
-    }
+    this.io.to(room.peerB).emit(event, payload);
   }
 
   private computeUnlockState(room: ChatRoom, myPeerId: string): FriendUnlockState {
@@ -991,10 +831,11 @@ export class MatchmakerEngine {
       if (pid !== myPeerId) partnerMessages += count;
     }
     const totalMessages = myMessages + partnerMessages;
-    const unlocked = room.isFriendMatch || (totalMessages >= 10 && myMessages >= 3 && partnerMessages >= 3);
+    const unlocked =
+      room.isFriendMatch || (totalMessages >= 10 && myMessages >= 3 && partnerMessages >= 3);
 
     const mySocketId =
-      this.sessions.get(room.peerA)?.peerId === myPeerId ? room.peerA : room.peerB || '';
+      this.sessions.get(room.peerA)?.peerId === myPeerId ? room.peerA : room.peerB;
     const partnerSocketId = mySocketId === room.peerA ? room.peerB : room.peerA;
 
     return {
@@ -1003,7 +844,7 @@ export class MatchmakerEngine {
       partnerMessages,
       unlocked,
       iRequested: room.friendRequests.has(mySocketId),
-      partnerRequested: partnerSocketId ? room.friendRequests.has(partnerSocketId) : false,
+      partnerRequested: room.friendRequests.has(partnerSocketId),
       becameFriends: room.becameFriends,
     };
   }
@@ -1013,16 +854,13 @@ export class MatchmakerEngine {
     if (sA) {
       this.io.to(sA.socketId).emit('friend:unlock_state', this.computeUnlockState(room, sA.peerId));
     }
-    if (room.peerB) {
-      const sB = this.sessions.get(room.peerB);
-      if (sB) {
-        this.io.to(sB.socketId).emit('friend:unlock_state', this.computeUnlockState(room, sB.peerId));
-      }
+    const sB = this.sessions.get(room.peerB);
+    if (sB) {
+      this.io.to(sB.socketId).emit('friend:unlock_state', this.computeUnlockState(room, sB.peerId));
     }
   }
 
   private getAnonPresence(anonId: string): FriendPresenceStatus {
-    if (anonId === DEMO_COMPANION_ANON_ID) return 'online';
     const sockets = this.socketsByAnon.get(anonId);
     if (!sockets || sockets.size === 0) return 'offline';
     for (const sid of sockets) {
