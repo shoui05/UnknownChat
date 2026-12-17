@@ -1,0 +1,473 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { io, type Socket } from 'socket.io-client';
+import type {
+  FriendEntry,
+  FriendPresenceMap,
+  FriendUnlockState,
+  IncomingInvite,
+  LiveStats,
+  MatchFoundPayload,
+  MatchPreferences,
+  ReportReason,
+  ThemeId,
+  UiLanguage,
+  WireMessage,
+} from '../shared/types';
+import { THEME_CONFIG } from './lib/i18n';
+import { soundEngine } from './lib/sound';
+import {
+  getOrCreateAnonId,
+  getOrCreatePeerId,
+  loadAgeConfirmed,
+  loadBlockedIds,
+  loadFriends,
+  loadPreferences,
+  loadSoundEnabled,
+  loadTheme,
+  loadUiLanguage,
+  saveAgeConfirmed,
+  saveBlockedIds,
+  saveFriends,
+  savePreferences,
+  saveSoundEnabled,
+  saveTheme,
+  saveUiLanguage,
+} from './lib/storage';
+import { Header } from './components/Header';
+import { LandingView } from './components/LandingView';
+import { ChatView, type ChatScreenPhase } from './components/ChatView';
+import { FriendsDrawer } from './components/FriendsDrawer';
+import { ReportModal } from './components/ReportModal';
+import { GuidelinesModal } from './components/GuidelinesModal';
+import { InviteToast } from './components/InviteToast';
+
+const INITIAL_UNLOCK: FriendUnlockState = {
+  totalMessages: 0,
+  myMessages: 0,
+  partnerMessages: 0,
+  unlocked: false,
+  iRequested: false,
+  partnerRequested: false,
+  becameFriends: false,
+};
+
+export function App() {
+  const myAnonId = useMemo(() => getOrCreateAnonId(), []);
+  const myPeerId = useMemo(() => getOrCreatePeerId(), []);
+
+  const [uiLang, setUiLang] = useState<UiLanguage>(() => loadUiLanguage());
+  const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    const val = loadSoundEnabled();
+    soundEngine.enabled = val;
+    return val;
+  });
+  const [privacyBlur, setPrivacyBlur] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState<boolean>(() => loadAgeConfirmed());
+
+  const [prefs, setPrefs] = useState<MatchPreferences>(() => loadPreferences());
+  const [friends, setFriends] = useState<FriendEntry[]>(() => loadFriends());
+  const [blockedIds, setBlockedIds] = useState<string[]>(() => loadBlockedIds());
+  const [presence, setPresence] = useState<FriendPresenceMap>({});
+
+  const [connected, setConnected] = useState(false);
+  const [stats, setStats] = useState<LiveStats>({
+    onlineUsers: 1,
+    activeChats: 0,
+    waitingInQueue: 0,
+  });
+
+  const [view, setView] = useState<'landing' | 'chat'>('landing');
+  const [chatPhase, setChatPhase] = useState<ChatScreenPhase>('searching');
+  const [queueQuietZone, setQueueQuietZone] = useState(false);
+  const [matchInfo, setMatchInfo] = useState<MatchFoundPayload | null>(null);
+  const [messages, setMessages] = useState<WireMessage[]>([]);
+  const [partnerTyping, setPartnerTyping] = useState(false);
+  const [endedReason, setEndedReason] = useState<
+    'partner_left' | 'you_left' | 'reported' | 'disconnected' | null
+  >(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [unlockState, setUnlockState] = useState<FriendUnlockState>(INITIAL_UNLOCK);
+
+  const [friendsOpen, setFriendsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [guidelinesOpen, setGuidelinesOpen] = useState(false);
+  const [incomingInvite, setIncomingInvite] = useState<IncomingInvite | null>(null);
+  const [inviteStatusBanner, setInviteStatusBanner] = useState<string | null>(null);
+
+  const socketRef = useRef<Socket | null>(null);
+  const friendsRef = useRef(friends);
+  const blockedRef = useRef(blockedIds);
+  friendsRef.current = friends;
+  blockedRef.current = blockedIds;
+
+  // Alt+B Privacy Shield Shortcut
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        setPrivacyBlur((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Socket.IO initialization
+  useEffect(() => {
+    const socket = io('/', {
+      transports: ['websocket', 'polling'],
+      reconnectionAttempts: 15,
+      reconnectionDelay: 1000,
+    });
+    socketRef.current = socket;
+
+    socket.on('connect', () => {
+      setConnected(true);
+      socket.emit('session:init', {
+        anonId: myAnonId,
+        peerId: myPeerId,
+        blockedIds: blockedRef.current,
+        friendIds: friendsRef.current.map((f) => f.anonId),
+      });
+    });
+
+    socket.on('disconnect', () => {
+      setConnected(false);
+    });
+
+    socket.on('stats:update', (nextStats: LiveStats) => {
+      setStats(nextStats);
+    });
+
+    socket.on('queue:waiting', (payload: { position: number; quietZone: boolean }) => {
+      setQueueQuietZone(Boolean(payload.quietZone));
+    });
+
+    socket.on('match:found', (payload: MatchFoundPayload) => {
+      setView('chat');
+      setChatPhase('connected');
+      setMatchInfo(payload);
+      setMessages([]);
+      setPartnerTyping(false);
+      setEndedReason(null);
+      setErrorBanner(null);
+      setUnlockState(INITIAL_UNLOCK);
+      setFriendsOpen(false);
+      soundEngine.playMatch();
+    });
+
+    socket.on('chat:message', (msg: WireMessage) => {
+      setMessages((prev) => [...prev, msg]);
+      if (msg.fromPeerId !== myPeerId) {
+        soundEngine.playMessage();
+      }
+    });
+
+    socket.on('chat:message_update', (updated: WireMessage) => {
+      setMessages((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+    });
+
+    socket.on('chat:typing', (payload: { isTyping: boolean }) => {
+      setPartnerTyping(Boolean(payload.isTyping));
+    });
+
+    socket.on('chat:error', (payload: { message: string }) => {
+      setErrorBanner(payload.message);
+      window.setTimeout(() => {
+        setErrorBanner((cur) => (cur === payload.message ? null : cur));
+      }, 4500);
+    });
+
+    socket.on(
+      'chat:ended',
+      (payload: { reason: 'partner_left' | 'you_left' | 'reported' | 'disconnected' }) => {
+        setChatPhase('ended');
+        setPartnerTyping(false);
+        setEndedReason(payload.reason);
+        soundEngine.playEnd();
+      },
+    );
+
+    socket.on('friend:unlock_state', (state: FriendUnlockState) => {
+      setUnlockState(state);
+    });
+
+    socket.on(
+      'friend:accepted',
+      (payload: { friendAnonId: string; sharedInterests: string[] }) => {
+        soundEngine.playFriend();
+        setFriends((prev) => {
+          if (prev.some((f) => f.anonId === payload.friendAnonId)) return prev;
+          const isDemo = payload.friendAnonId === 'demo_companion_bd';
+          const entry: FriendEntry = {
+            anonId: payload.friendAnonId,
+            nickname: isDemo ? 'Demo Stranger' : `Stranger #${prev.length + 1}`,
+            addedAt: Date.now(),
+            sharedInterests: payload.sharedInterests || [],
+          };
+          const next = [entry, ...prev];
+          saveFriends(next);
+          return next;
+        });
+      },
+    );
+
+    socket.on('presence:update', (map: FriendPresenceMap) => {
+      setPresence((prev) => ({ ...prev, ...map }));
+    });
+
+    socket.on('invite:incoming', (invite: IncomingInvite) => {
+      setIncomingInvite(invite);
+      soundEngine.playFriend();
+    });
+
+    socket.on(
+      'invite:status',
+      (payload: { inviteId: string; status: string; message?: string }) => {
+        if (payload.message) {
+          setInviteStatusBanner(payload.message);
+          window.setTimeout(() => setInviteStatusBanner(null), 4000);
+        }
+      },
+    );
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [myAnonId, myPeerId]);
+
+  // Sync friends & blocked list to server whenever modified
+  useEffect(() => {
+    saveFriends(friends);
+    saveBlockedIds(blockedIds);
+    socketRef.current?.emit('friends:sync', {
+      friendIds: friends.map((f) => f.anonId),
+      blockedIds,
+    });
+  }, [friends, blockedIds]);
+
+  const handleChangePrefs = (next: MatchPreferences) => {
+    setPrefs(next);
+    savePreferences(next);
+  };
+
+  const handleToggleUiLang = () => {
+    const next = uiLang === 'en' ? 'bn' : 'en';
+    setUiLang(next);
+    saveUiLanguage(next);
+  };
+
+  const handleChangeTheme = (next: ThemeId) => {
+    setTheme(next);
+    saveTheme(next);
+  };
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundEngine.enabled = next;
+    saveSoundEnabled(next);
+  };
+
+  const handleToggleAgeConfirmed = (ok: boolean) => {
+    setAgeConfirmed(ok);
+    saveAgeConfirmed(ok);
+  };
+
+  const startSearching = useCallback(() => {
+    setView('chat');
+    setChatPhase('searching');
+    setMatchInfo(null);
+    setMessages([]);
+    setEndedReason(null);
+    setErrorBanner(null);
+    socketRef.current?.emit('queue:join', prefs);
+  }, [prefs]);
+
+  const handleCancelSearch = () => {
+    socketRef.current?.emit('queue:leave');
+    setView('landing');
+  };
+
+  const handleStartDemo = () => {
+    socketRef.current?.emit('queue:start_demo', prefs);
+  };
+
+  const handleGoHome = () => {
+    if (view === 'chat') {
+      if (chatPhase === 'searching') {
+        socketRef.current?.emit('queue:leave');
+      } else if (chatPhase === 'connected') {
+        socketRef.current?.emit('chat:next');
+      }
+    }
+    setView('landing');
+  };
+
+  const handleNextChat = () => {
+    socketRef.current?.emit('chat:next');
+    // Immediately re-enter queue for seamless next-stranger flow
+    setChatPhase('searching');
+    setMatchInfo(null);
+    setMessages([]);
+    setEndedReason(null);
+    socketRef.current?.emit('queue:join', prefs);
+  };
+
+  const handleReportSubmit = (reason: ReportReason, details: string, alsoBlock: boolean) => {
+    if (alsoBlock && matchInfo?.partnerAnonId && !matchInfo.isDemoCompanion) {
+      setBlockedIds((prev) =>
+        prev.includes(matchInfo.partnerAnonId) ? prev : [...prev, matchInfo.partnerAnonId],
+      );
+    }
+    socketRef.current?.emit('chat:report', { reason, details, alsoBlock });
+    setReportOpen(false);
+  };
+
+  const handleRenameFriend = (anonId: string, nickname: string) => {
+    setFriends((prev) =>
+      prev.map((f) => (f.anonId === anonId ? { ...f, nickname } : f)),
+    );
+  };
+
+  const handleRemoveFriend = (anonId: string) => {
+    setFriends((prev) => prev.filter((f) => f.anonId !== anonId));
+  };
+
+  const handleInviteFriend = (anonId: string) => {
+    socketRef.current?.emit('invite:send', { toAnonId: anonId });
+  };
+
+  const handleRespondInvite = (accept: boolean) => {
+    if (!incomingInvite) return;
+    socketRef.current?.emit('invite:respond', {
+      inviteId: incomingInvite.inviteId,
+      accept,
+    });
+    setIncomingInvite(null);
+  };
+
+  const incomingFriendNickname = useMemo(() => {
+    if (!incomingInvite) return 'Friend';
+    return (
+      friends.find((f) => f.anonId === incomingInvite.fromAnonId)?.nickname || 'Your Friend'
+    );
+  }, [incomingInvite, friends]);
+
+  const themeStyle = THEME_CONFIG[theme];
+
+  return (
+    <div
+      className={`relative flex min-h-screen flex-col overflow-x-hidden ${themeStyle.bg} text-slate-100`}
+    >
+      {/* Subtle Ambient Background Orbs */}
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div
+          className={`animate-aurora absolute -left-32 -top-32 h-96 w-96 rounded-full blur-[120px] ${themeStyle.orbA}`}
+        />
+        <div
+          className={`animate-aurora absolute -bottom-32 -right-32 h-[28rem] w-[28rem] rounded-full blur-[130px] ${themeStyle.orbB}`}
+          style={{ animationDelay: '-5s' }}
+        />
+      </div>
+
+      <div className="relative z-10 flex min-h-screen flex-col">
+        <Header
+          stats={stats}
+          connected={connected}
+          uiLang={uiLang}
+          onToggleUiLang={handleToggleUiLang}
+          theme={theme}
+          onChangeTheme={handleChangeTheme}
+          soundEnabled={soundEnabled}
+          onToggleSound={handleToggleSound}
+          privacyBlur={privacyBlur}
+          onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
+          friends={friends}
+          presence={presence}
+          onOpenFriends={() => setFriendsOpen(true)}
+          onOpenGuidelines={() => setGuidelinesOpen(true)}
+          onGoHome={handleGoHome}
+        />
+
+        {view === 'landing' ? (
+          <LandingView
+            prefs={prefs}
+            onChangePrefs={handleChangePrefs}
+            ageConfirmed={ageConfirmed}
+            onToggleAgeConfirmed={handleToggleAgeConfirmed}
+            onStartChat={startSearching}
+            onOpenGuidelines={() => setGuidelinesOpen(true)}
+            uiLang={uiLang}
+            theme={theme}
+          />
+        ) : (
+          <ChatView
+            phase={chatPhase}
+            myPeerId={myPeerId}
+            queueQuietZone={queueQuietZone}
+            matchInfo={matchInfo}
+            messages={messages}
+            partnerTyping={partnerTyping}
+            endedReason={endedReason}
+            errorBanner={errorBanner}
+            unlockState={unlockState}
+            privacyBlur={privacyBlur}
+            uiLang={uiLang}
+            theme={theme}
+            onCancelSearch={handleCancelSearch}
+            onStartDemo={handleStartDemo}
+            onSendMessage={(text, replyToId) =>
+              socketRef.current?.emit('chat:message', { text, replyToId })
+            }
+            onTypingChange={(isTyping) =>
+              socketRef.current?.emit('chat:typing', { isTyping })
+            }
+            onReactMessage={(messageId, emoji) =>
+              socketRef.current?.emit('chat:react', { messageId, emoji })
+            }
+            onSendCard={(kind) => socketRef.current?.emit('chat:card', { kind })}
+            onVoteCard={(messageId, optionIndex) =>
+              socketRef.current?.emit('chat:card_vote', { messageId, optionIndex })
+            }
+            onRequestFriend={() => socketRef.current?.emit('friend:request')}
+            onNextChat={handleNextChat}
+            onFindNew={startSearching}
+            onOpenReport={() => setReportOpen(true)}
+            onGoHome={handleGoHome}
+          />
+        )}
+      </div>
+
+      <FriendsDrawer
+        open={friendsOpen}
+        onClose={() => setFriendsOpen(false)}
+        friends={friends}
+        presence={presence}
+        onRenameFriend={handleRenameFriend}
+        onRemoveFriend={handleRemoveFriend}
+        onInviteFriend={handleInviteFriend}
+        inviteStatusBanner={inviteStatusBanner}
+        uiLang={uiLang}
+        theme={theme}
+      />
+
+      <ReportModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        onSubmit={handleReportSubmit}
+      />
+
+      <GuidelinesModal open={guidelinesOpen} onClose={() => setGuidelinesOpen(false)} />
+
+      <InviteToast
+        invite={incomingInvite}
+        friendNickname={incomingFriendNickname}
+        onRespond={handleRespondInvite}
+      />
+    </div>
+  );
+}
+
+export default App;
