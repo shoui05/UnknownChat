@@ -28,6 +28,7 @@ import {
   type WireMessage,
 } from '../../shared/types';
 import { MOODS, THEME_CONFIG, getCopy } from '../lib/i18n';
+import { BrandLogo } from './BrandLogo';
 
 export type ChatScreenPhase = 'searching' | 'connected' | 'ended';
 
@@ -111,6 +112,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const typingActiveRef = useRef(false);
   const lastTypingSentRef = useRef(0);
   const nextConfirmTimerRef = useRef<number | null>(null);
+  const leaveConfirmTimerRef = useRef<number | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
 
   const copy = getCopy(uiLang);
   const themeStyle = THEME_CONFIG[theme];
@@ -169,6 +172,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     if (phase === 'connected') {
       setConfirmNext(false);
+      setConfirmLeave(false);
       setReplyTo(null);
       setActiveActionMsgId(null);
       setCardsOpen(false);
@@ -211,6 +215,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [phase, unseenPartnerIds, onMarkSeen]);
 
   const handleNextClick = useCallback(() => {
+    if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
+    setConfirmLeave(false);
     if (!confirmNext) {
       setConfirmNext(true);
       if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
@@ -223,6 +229,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setConfirmNext(false);
     onNextChat();
   }, [confirmNext, onNextChat]);
+
+  // Back button: ask for a second press while chatting so nobody leaves by mistake
+  const handleBackClick = useCallback(() => {
+    if (phase !== 'connected') {
+      onGoHome();
+      return;
+    }
+    if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
+    setConfirmNext(false);
+    if (!confirmLeave) {
+      setConfirmLeave(true);
+      if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
+      leaveConfirmTimerRef.current = window.setTimeout(() => {
+        setConfirmLeave(false);
+      }, 3000);
+      return;
+    }
+    if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
+    setConfirmLeave(false);
+    onGoHome();
+  }, [confirmLeave, onGoHome, phase]);
+
+  // Clear confirm timers on unmount
+  useEffect(() => {
+    return () => {
+      if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
+      if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
+    };
+  }, []);
 
   // Double-Esc shortcut for Next
   useEffect(() => {
@@ -452,15 +487,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-white/12 bg-slate-900/65 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border">
         {/* Top Chat Bar */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/55 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4 sm:py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
             <button
               type="button"
-              onClick={onGoHome}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:bg-white/[0.1] hover:text-white active:scale-95"
-              title={copy.backHome}
+              onClick={handleBackClick}
+              className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border transition active:scale-95 ${
+                confirmLeave
+                  ? 'border-amber-400/60 bg-amber-500/20 px-2.5 text-amber-200'
+                  : 'w-9 border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
+              }`}
+              title={confirmLeave ? copy.backConfirmHint : copy.backHome}
             >
               <ArrowLeft className="h-5 w-5" />
+              {confirmLeave && (
+                <span className="text-xs font-bold">{copy.nextConfirm}</span>
+              )}
             </button>
+
+            <BrandLogo className="h-7 w-7 shrink-0 drop-shadow-[0_2px_8px_rgba(16,185,129,0.3)] sm:h-8 sm:w-8" />
 
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -588,6 +632,14 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
           </div>
         </div>
+
+        {/* Back-press confirmation bar */}
+        {confirmLeave && phase === 'connected' && (
+          <div className="animate-fade-in flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>{copy.backConfirmHint}</span>
+          </div>
+        )}
 
         {/* Error / Moderation Alert Banner */}
         {errorBanner && (

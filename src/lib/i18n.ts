@@ -127,6 +127,7 @@ export const TEXT = {
     nextConfirm: 'Sure?',
     newMatch: 'Find New Stranger',
     backHome: 'Home',
+    backConfirmHint: 'Chat will end — press back again to confirm',
     reportBtn: 'Report',
     sendPlaceholder: 'Type a message...',
     endedPartner: 'Stranger left the chat. All messages were permanently erased.',
@@ -185,7 +186,7 @@ export const TEXT = {
     guidelinesModDesc:
       'Users must be 18+. Harassment, hate speech, spam links, and explicit solicitation are blocked automatically. Repeat offenders are isolated into the Quiet Zone queue.',
     guidelineLi1: 'Never share your real phone number, password, OTP, or home address.',
-    guidelineLi2: 'Press Esc twice to skip quickly, or Alt+B to blur your chat screen instantly.',
+    guidelineLi2: 'Press Esc twice to skip quickly to the next chat.',
     guidelineLi3:
       'Reporting a chat sends only the last 50 messages to temporary moderation review.',
     gotItBtn: 'Got it',
@@ -244,6 +245,7 @@ export const TEXT = {
     nextConfirm: 'নিশ্চিত?',
     newMatch: 'নতুন স্ট্রেঞ্জার খুঁজুন',
     backHome: 'হোম',
+    backConfirmHint: 'চ্যাট শেষ হয়ে যাবে — নিশ্চিত করতে আবার ব্যাক চাপুন',
     reportBtn: 'রিপোর্ট',
     sendPlaceholder: 'মেসেজ লিখুন...',
     endedPartner: 'স্ট্রেঞ্জার চ্যাট ছেড়ে দিয়েছেন। সব মেসেজ স্থায়ীভাবে মুছে ফেলা হয়েছে।',
@@ -302,7 +304,7 @@ export const TEXT = {
     guidelinesModDesc:
       'ব্যবহারকারীদের বয়স ১৮+ হতে হবে। হয়রানি, ঘৃণামূলক বক্তব্য, স্প্যাম লিংক ও স্পষ্ট প্রস্তাব স্বয়ংক্রিয়ভাবে ব্লক হয়। বারবার নিয়ম ভাঙলে কোয়াইট জোন কিউতে পাঠানো হয়।',
     guidelineLi1: 'কখনো আপনার আসল ফোন নম্বর, পাসওয়ার্ড, OTP বা বাসার ঠিকানা শেয়ার করবেন না।',
-    guidelineLi2: 'দ্রুত পরের চ্যাটে যেতে দুইবার Esc চাপুন, আর চ্যাট স্ক্রিন সাথে সাথে ব্লার করতে Alt+B চাপুন।',
+    guidelineLi2: 'দ্রুত পরের চ্যাটে যেতে দুইবার Esc চাপুন।',
     guidelineLi3: 'রিপোর্ট করলে শুধু শেষ ৫০টি মেসেজ সাময়িক মডারেশন রিভিউতে পাঠানো হয়।',
     gotItBtn: 'বুঝেছি',
     inviteTitle: 'রি-ইনভাইট রিকোয়েস্ট',
