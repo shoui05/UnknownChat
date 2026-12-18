@@ -72,7 +72,7 @@ export function App() {
   const [presence, setPresence] = useState<FriendPresenceMap>({});
 
   const [connected, setConnected] = useState(false);
-  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [viewport, setViewport] = useState<{ height: number; offsetTop: number } | null>(null);
   const [siteConfig, setSiteConfig] = useState<SiteControlConfig>({
     maintenanceMode: false,
     announcement: '',
@@ -122,12 +122,17 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // Track the visual viewport so the composer stays above the mobile keyboard
+  // Track the visual viewport so the composer stays glued to the mobile keyboard
   useEffect(() => {
     const vv = window.visualViewport;
     const update = () => {
-      const next = vv ? vv.height : window.innerHeight;
-      setViewportHeight(Math.round(next));
+      const height = Math.round(vv ? vv.height : window.innerHeight);
+      const offsetTop = Math.round(vv ? vv.offsetTop : 0);
+      setViewport((prev) =>
+        prev && prev.height === height && prev.offsetTop === offsetTop
+          ? prev
+          : { height, offsetTop },
+      );
     };
     update();
     vv?.addEventListener('resize', update);
@@ -437,8 +442,15 @@ export function App() {
 
   return (
     <div
-      className={`relative flex h-[100dvh] flex-col overflow-hidden ${themeStyle.bg} text-slate-100`}
-      style={viewportHeight ? { height: `${viewportHeight}px` } : undefined}
+      className={`relative flex h-[100dvh] w-full flex-col overflow-hidden ${themeStyle.bg} text-slate-100`}
+      style={
+        viewport
+          ? {
+              height: `${viewport.height}px`,
+              transform: viewport.offsetTop ? `translateY(${viewport.offsetTop}px)` : undefined,
+            }
+          : undefined
+      }
     >
       {/* Subtle Ambient Background Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">

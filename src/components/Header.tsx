@@ -63,7 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-slate-950/65 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-2 sm:px-5 sm:py-2.5">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-1 px-2 py-2 sm:gap-2 sm:px-5 sm:py-2.5">
         {/* Brand */}
         <button
           onClick={onGoHome}
@@ -80,10 +80,10 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1 sm:gap-1.5">
-              <span className="truncate text-base font-extrabold tracking-tight text-white sm:text-lg">
+              <span className="truncate text-[15px] font-extrabold tracking-tight text-white sm:text-lg">
                 UnknownChat
               </span>
-              <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:text-[11px]">
+              <span className="hidden rounded-md border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-block sm:text-[11px]">
                 BD
               </span>
             </div>
@@ -108,16 +108,10 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Controls */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {/* Mobile live counter pill */}
-          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-xs text-slate-300 sm:hidden">
-            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-mono-code font-semibold">{stats.onlineUsers}</span>
-          </div>
-
           {/* Language Switch */}
           <button
             onClick={onToggleUiLang}
-            className="h-9 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 text-xs font-semibold text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] active:scale-95 sm:text-sm"
+            className="flex h-9 items-center rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs font-semibold text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] active:scale-95 sm:px-2.5 sm:text-sm"
             title="Switch UI Language (English / বাংলা)"
           >
             {uiLang === 'en' ? 'বাংলা' : 'EN'}
@@ -177,7 +171,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Privacy Blur Shield */}
           <button
             onClick={onTogglePrivacyBlur}
-            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition active:scale-95 sm:text-sm ${
+            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition active:scale-95 sm:px-2.5 sm:text-sm ${
               privacyBlur
                 ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
                 : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/20 hover:bg-white/[0.08]'
@@ -202,7 +196,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Friends Drawer */}
           <button
             onClick={onOpenFriends}
-            className="relative flex h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-2.5 text-xs font-semibold text-slate-100 transition hover:border-white/25 hover:bg-white/[0.1] active:scale-95 sm:text-sm"
+            className="relative flex h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.06] px-2 text-xs font-semibold text-slate-100 transition hover:border-white/25 hover:bg-white/[0.1] active:scale-95 sm:px-2.5 sm:text-sm"
             title={copy.friendsTitle}
           >
             <Users className="h-4 w-4" />

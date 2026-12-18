@@ -37,6 +37,15 @@
     font-family: var(--font-sans);
   }
 
+  html,
+  body {
+    overflow: hidden;
+  }
+
+  #root {
+    overflow: hidden;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
   }
@@ -54,6 +63,14 @@
 
 .font-mono-code {
   font-family: var(--font-mono);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Custom sleek scrollbar */

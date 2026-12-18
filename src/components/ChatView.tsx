@@ -96,6 +96,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [swipeState, setSwipeState] = useState<{ id: string; offset: number } | null>(null);
+  const [cardsOpen, setCardsOpen] = useState(false);
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -153,8 +154,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [phase, scrollToBottom]);
 
   const handleInputFocus = () => {
-    window.setTimeout(() => scrollToBottom('smooth'), 220);
-    window.setTimeout(() => scrollToBottom('auto'), 520);
+    const pinToTop = () => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+    };
+    window.setTimeout(() => {
+      pinToTop();
+      scrollToBottom('smooth');
+    }, 220);
+    window.setTimeout(() => {
+      pinToTop();
+      scrollToBottom('auto');
+    }, 520);
   };
 
   // Focus input on match
@@ -163,10 +173,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setConfirmNext(false);
       setReplyTo(null);
       setActiveActionMsgId(null);
+      setCardsOpen(false);
       typingActiveRef.current = false;
       setTimeout(() => inputRef.current?.focus(), 80);
     } else {
       typingActiveRef.current = false;
+      setCardsOpen(false);
     }
   }, [phase, matchInfo?.roomId]);
 
@@ -576,7 +588,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           ref={messagesContainerRef}
           onClick={() => setActiveActionMsgId(null)}
-          className={`relative min-h-0 flex-1 overflow-y-auto px-3 py-3.5 sm:px-5 sm:py-4 ${
+          className={`no-scrollbar relative min-h-0 flex-1 overscroll-contain overflow-y-auto px-3 py-3.5 sm:px-5 sm:py-4 ${
             privacyBlur ? 'select-none blur-md transition duration-200' : 'transition duration-200'
           }`}
         >
@@ -951,7 +963,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Bottom Composer Area (Pinned cleanly above mobile keyboard) */}
         {phase === 'connected' && (
-          <div className="shrink-0 border-t border-white/[0.08] bg-slate-950/70 px-2.5 py-2 sm:px-4 sm:py-2.5">
+          <div className="shrink-0 border-t border-white/[0.08] bg-slate-950/70 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-2.5">
             {replyTo && (
               <div className="animate-fade-up mb-2 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-sm text-slate-300">
                 <div className="flex items-center gap-2 truncate">
@@ -974,37 +986,60 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            {/* Quick Prompt Cards Launcher */}
-            <div className="mb-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs">
-              <span className="shrink-0 font-semibold text-slate-500">{copy.cardsLabel}</span>
-              <button
-                type="button"
-                onClick={() => onSendCard('icebreaker')}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 font-medium text-slate-300 transition hover:border-white/25 hover:text-white active:scale-95"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                <span>{copy.cardIcebreaker}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSendCard('would_you_rather')}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 font-medium text-slate-300 transition hover:border-white/25 hover:text-white active:scale-95"
-              >
-                <Dices className="h-3.5 w-3.5 text-cyan-400" />
-                <span>{copy.cardWouldYouRather}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSendCard('truth_or_dare')}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 font-medium text-slate-300 transition hover:border-white/25 hover:text-white active:scale-95"
-              >
-                <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
-                <span>{copy.cardTruthOrDare}</span>
-              </button>
-            </div>
+            {/* Quick Prompt Cards Panel (collapsible) */}
+            {cardsOpen && (
+              <div className="animate-fade-up mb-2 grid gap-1.5 rounded-2xl border border-white/10 bg-white/[0.04] p-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSendCard('icebreaker');
+                    setCardsOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.07] active:scale-[0.99]"
+                >
+                  <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>{copy.cardIcebreaker}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSendCard('would_you_rather');
+                    setCardsOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.07] active:scale-[0.99]"
+                >
+                  <Dices className="h-4 w-4 shrink-0 text-cyan-400" />
+                  <span>{copy.cardWouldYouRather}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSendCard('truth_or_dare');
+                    setCardsOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.07] active:scale-[0.99]"
+                >
+                  <HelpCircle className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>{copy.cardTruthOrDare}</span>
+                </button>
+              </div>
+            )}
 
             {/* Input Form */}
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCardsOpen((v) => !v)}
+                aria-expanded={cardsOpen}
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition active:scale-95 ${
+                  cardsOpen
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/12 bg-white/[0.05] text-slate-300 hover:border-white/25 hover:text-white'
+                }`}
+                title={copy.cardsLabel}
+              >
+                {cardsOpen ? <X className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+              </button>
               <input
                 ref={inputRef}
                 type="text"
@@ -1013,7 +1048,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 onFocus={handleInputFocus}
                 placeholder={copy.sendPlaceholder}
                 maxLength={1000}
-                className={`min-h-[48px] flex-1 rounded-2xl border border-white/12 bg-slate-900/90 px-4 py-2.5 text-base text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 ${themeStyle.ring}`}
+                className={`min-h-[48px] min-w-0 flex-1 rounded-2xl border border-white/12 bg-slate-900/90 px-4 py-2.5 text-base text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 ${themeStyle.ring}`}
               />
               <button
                 type="submit"
