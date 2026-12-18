@@ -10,6 +10,7 @@ const KEYS = {
   UI_LANG: 'uc_ui_lang_v1',
   SOUND: 'uc_sound_v1',
   AGE_OK: 'uc_age_confirmed_v1',
+  ACTIVE_ROOM: 'uc_active_room_v1',
 };
 
 function randomId(prefix: string): string {
@@ -122,4 +123,28 @@ export function loadAgeConfirmed(): boolean {
 
 export function saveAgeConfirmed(ok: boolean): void {
   localStorage.setItem(KEYS.AGE_OK, String(ok));
+}
+
+export function loadActiveRoomId(): string | null {
+  try {
+    return sessionStorage.getItem(KEYS.ACTIVE_ROOM);
+  } catch {
+    return null;
+  }
+}
+
+export function saveActiveRoomId(roomId: string): void {
+  try {
+    sessionStorage.setItem(KEYS.ACTIVE_ROOM, roomId);
+  } catch {
+    // storage unavailable (private mode) - resume simply won't work
+  }
+}
+
+export function clearActiveRoomId(): void {
+  try {
+    sessionStorage.removeItem(KEYS.ACTIVE_ROOM);
+  } catch {
+    // ignore
+  }
 }

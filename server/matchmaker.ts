@@ -1,5 +1,6 @@
 import type { Server, Socket } from 'socket.io';
 import type {
+  ChatResumedPayload,
   FriendPresenceMap,
   FriendPresenceStatus,
   FriendUnlockState,
@@ -36,10 +37,20 @@ interface UserSession {
   lastNextAt: number;
 }
 
+interface RoomPeerInfo {
+  peerId: string;
+  anonId: string;
+  mood: MatchPreferences['mood'];
+  language: MatchPreferences['languagePref'];
+}
+
 interface ChatRoom {
   id: string;
   peerA: string; // socketId
   peerB: string; // socketId
+  peerInfoA: RoomPeerInfo;
+  peerInfoB: RoomPeerInfo;
+  icebreaker: string;
   isFriendMatch: boolean;
   sharedInterests: string[];
   languagePref: MatchPreferences['languagePref'];
@@ -68,13 +79,20 @@ export class MatchmakerEngine {
   private queue: string[] = []; // socketIds waiting in queue
   private rooms = new Map<string, ChatRoom>(); // roomId -> room
   private pendingInvites = new Map<string, PendingInvite>();
+  private disconnectTimers = new Map<string, NodeJS.Timeout>(); // `${roomId}:${slot}`
   private queueSweepInterval: NodeJS.Timeout;
   private statsInterval: NodeJS.Timeout;
   private onReportCallback?: (report: ModerationReportRecord) => void;
+  private disconnectGraceMs: number;
 
-  constructor(io: Server, onReport?: (report: ModerationReportRecord) => void) {
+  constructor(
+    io: Server,
+    onReport?: (report: ModerationReportRecord) => void,
+    disconnectGraceMs = 15000,
+  ) {
     this.io = io;
     this.onReportCallback = onReport;
+    this.disconnectGraceMs = disconnectGraceMs;
 
     this.queueSweepInterval = setInterval(() => {
       this.tryMatchQueue();
@@ -109,6 +127,10 @@ export class MatchmakerEngine {
       clearTimeout(invite.timer);
     }
     this.pendingInvites.clear();
+    for (const timer of this.disconnectTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.disconnectTimers.clear();
   }
 
   public getStats(): LiveStats {
@@ -164,6 +186,100 @@ export class MatchmakerEngine {
         this.notifyFriendsOfPresence(session.anonId);
       },
     );
+
+    socket.on('chat:resume', (payload: { roomId?: string }) => {
+      const session = this.sessions.get(socket.id);
+      if (!session || !payload?.roomId) {
+        socket.emit('chat:resume_failed');
+        return;
+      }
+
+      const roomId = String(payload.roomId);
+      const room = this.rooms.get(roomId);
+      if (!room) {
+        socket.emit('chat:resume_failed');
+        return;
+      }
+
+      // Identify which side of the room belongs to this tab (peerId survives refresh)
+      let slot: 'A' | 'B' | null = null;
+      if (room.peerInfoA.peerId === session.peerId) slot = 'A';
+      else if (room.peerInfoB.peerId === session.peerId) slot = 'B';
+
+      // Fallback for same-device reloads where peerId changed: only claim a slot
+      // whose previous socket is no longer connected.
+      if (!slot) {
+        if (room.peerInfoA.anonId === session.anonId && !this.isSocketConnected(room.peerA)) {
+          slot = 'A';
+        } else if (
+          room.peerInfoB.anonId === session.anonId &&
+          !this.isSocketConnected(room.peerB)
+        ) {
+          slot = 'B';
+        }
+      }
+
+      if (!slot) {
+        socket.emit('chat:resume_failed');
+        return;
+      }
+
+      const oldSocketId = slot === 'A' ? room.peerA : room.peerB;
+      const timerKey = `${roomId}:${slot}`;
+      const pendingTimer = this.disconnectTimers.get(timerKey);
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        this.disconnectTimers.delete(timerKey);
+      }
+
+      const oldSession = this.sessions.get(oldSocketId);
+      if (oldSession) {
+        for (const f of oldSession.friendIds) session.friendIds.add(f);
+        for (const b of oldSession.blockedIds) session.blockedIds.add(b);
+        this.removeAnonMapping(oldSession.anonId, oldSocketId);
+        this.sessions.delete(oldSocketId);
+        clearRateLimit(oldSocketId);
+      }
+      if (room.friendRequests.has(oldSocketId)) {
+        room.friendRequests.delete(oldSocketId);
+        room.friendRequests.add(socket.id);
+      }
+
+      if (slot === 'A') {
+        room.peerA = socket.id;
+      } else {
+        room.peerB = socket.id;
+      }
+      session.roomId = roomId;
+
+      if (oldSocketId !== socket.id) {
+        const staleSocket = this.getLiveSocket(oldSocketId);
+        if (staleSocket) {
+          staleSocket.disconnect(true);
+        }
+      }
+
+      const partnerInfo = slot === 'A' ? room.peerInfoB : room.peerInfoA;
+      const resumed: ChatResumedPayload = {
+        matchInfo: {
+          roomId,
+          partnerPeerId: partnerInfo.peerId,
+          partnerAnonId: partnerInfo.anonId,
+          sharedInterests: room.sharedInterests,
+          partnerMood: partnerInfo.mood,
+          partnerLanguage: partnerInfo.language,
+          isFriendMatch: room.isFriendMatch,
+          icebreakerSuggestion: room.icebreaker,
+        },
+        messages: room.messages,
+        unlockState: this.computeUnlockState(room, session.peerId),
+      };
+
+      socket.emit('chat:resumed', resumed);
+      this.sendFriendPresenceTo(session);
+      this.notifyFriendsOfPresence(session.anonId);
+      this.broadcastStats();
+    });
 
     socket.on('friends:sync', (payload: { friendIds?: string[]; blockedIds?: string[] }) => {
       const session = this.sessions.get(socket.id);
@@ -612,12 +728,12 @@ export class MatchmakerEngine {
       this.removeFromQueue(socket.id);
 
       if (session) {
-        if (session.roomId) {
-          this.endRoom(session.roomId, socket.id, 'disconnected');
+        if (session.roomId && this.rooms.has(session.roomId)) {
+          // Keep the room alive briefly so a refreshed tab can resume its chat
+          this.scheduleDisconnectCleanup(session.roomId, socket.id);
+        } else {
+          this.cleanupSession(socket.id);
         }
-        this.removeAnonMapping(session.anonId, socket.id);
-        this.sessions.delete(socket.id);
-        this.notifyFriendsOfPresence(session.anonId);
       }
 
       this.broadcastStats();
@@ -791,6 +907,19 @@ export class MatchmakerEngine {
       id: roomId,
       peerA: a.socketId,
       peerB: b.socketId,
+      peerInfoA: {
+        peerId: a.peerId,
+        anonId: a.anonId,
+        mood: prefsA.mood,
+        language: prefsA.languagePref,
+      },
+      peerInfoB: {
+        peerId: b.peerId,
+        anonId: b.anonId,
+        mood: prefsB.mood,
+        language: prefsB.languagePref,
+      },
+      icebreaker: pickIcebreaker(effectiveLang),
       isFriendMatch,
       sharedInterests,
       languagePref: effectiveLang,
@@ -806,7 +935,7 @@ export class MatchmakerEngine {
     b.queuePrefs = null;
     this.rooms.set(roomId, room);
 
-    const icebreaker = pickIcebreaker(effectiveLang);
+    const icebreaker = room.icebreaker;
 
     const payloadA: MatchFoundPayload = {
       roomId,
@@ -847,10 +976,21 @@ export class MatchmakerEngine {
     const room = this.rooms.get(roomId);
     if (!room) return;
 
+    // Clear any pending "temporary disconnect" timers for this room
+    for (const slot of ['A', 'B'] as const) {
+      const key = `${roomId}:${slot}`;
+      const timer = this.disconnectTimers.get(key);
+      if (timer) {
+        clearTimeout(timer);
+        this.disconnectTimers.delete(key);
+      }
+    }
+
     const sessionA = this.sessions.get(room.peerA);
     const sessionB = this.sessions.get(room.peerB);
 
     const now = Date.now();
+    const ghostSocketIds: string[] = [];
     if (sessionA) {
       sessionA.roomId = null;
       sessionA.lastMatchEndedAt = now;
@@ -889,6 +1029,68 @@ export class MatchmakerEngine {
       }
       this.notifyFriendsOfPresence(sessionB.anonId);
     }
+
+    // Remove any ghost sessions left behind by a temporarily disconnected peer
+    if (sessionA && !this.isSocketConnected(sessionA.socketId)) ghostSocketIds.push(sessionA.socketId);
+    if (sessionB && !this.isSocketConnected(sessionB.socketId)) ghostSocketIds.push(sessionB.socketId);
+    for (const sid of ghostSocketIds) {
+      this.cleanupSession(sid);
+    }
+  }
+
+  private getLiveSocket(socketId: string): Socket | undefined {
+    const ns = this.io.sockets as unknown as { sockets?: Map<string, Socket> } | undefined;
+    return ns?.sockets?.get(socketId);
+  }
+
+  private isSocketConnected(socketId: string): boolean {
+    const ns = this.io.sockets as unknown as { sockets?: Map<string, Socket> } | undefined;
+    // Test harnesses have no socket registry - assume connected there.
+    if (!ns?.sockets) return true;
+    return ns.sockets.has(socketId);
+  }
+
+  private cleanupSession(socketId: string): void {
+    const session = this.sessions.get(socketId);
+    if (!session) return;
+    session.roomId = null;
+    this.removeAnonMapping(session.anonId, socketId);
+    this.sessions.delete(socketId);
+    clearRateLimit(socketId);
+    this.notifyFriendsOfPresence(session.anonId);
+  }
+
+  private scheduleDisconnectCleanup(roomId: string, socketId: string): void {
+    const room = this.rooms.get(roomId);
+    if (!room) {
+      this.cleanupSession(socketId);
+      return;
+    }
+    const slot: 'A' | 'B' | null =
+      room.peerA === socketId ? 'A' : room.peerB === socketId ? 'B' : null;
+    if (!slot) {
+      this.cleanupSession(socketId);
+      return;
+    }
+
+    const key = `${roomId}:${slot}`;
+    const existing = this.disconnectTimers.get(key);
+    if (existing) clearTimeout(existing);
+
+    const timer = setTimeout(() => {
+      this.disconnectTimers.delete(key);
+      const currentRoom = this.rooms.get(roomId);
+      const stillBound =
+        currentRoom &&
+        (slot === 'A' ? currentRoom.peerA === socketId : currentRoom.peerB === socketId);
+      if (currentRoom && stillBound) {
+        this.endRoom(roomId, socketId, 'disconnected');
+      }
+      this.cleanupSession(socketId);
+      this.broadcastStats();
+    }, this.disconnectGraceMs);
+
+    this.disconnectTimers.set(key, timer);
   }
 
   private getPartnerSocketId(room: ChatRoom, socketId: string): string {

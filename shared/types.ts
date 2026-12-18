@@ -49,6 +49,12 @@ export interface MatchFoundPayload {
   icebreakerSuggestion: string;
 }
 
+export interface ChatResumedPayload {
+  matchInfo: MatchFoundPayload;
+  messages: WireMessage[];
+  unlockState: FriendUnlockState;
+}
+
 export interface FriendEntry {
   anonId: string;
   nickname: string;

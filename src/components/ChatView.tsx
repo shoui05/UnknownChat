@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
   Check,
   CheckCheck,
   CornerUpLeft,
@@ -9,6 +8,7 @@ import {
   Flame,
   HelpCircle,
   Loader2,
+  LogOut,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -488,24 +488,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         {/* Top Chat Bar */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/60 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:px-4 sm:py-3">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={handleBackClick}
-              className={`flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border transition active:scale-95 ${
-                confirmLeave
-                  ? 'border-amber-400/60 bg-amber-500/20 px-3 text-amber-200'
-                  : 'w-10 border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
-              }`}
-              title={confirmLeave ? copy.backConfirmHint : copy.backHome}
-            >
-              <ArrowLeft className="h-5 w-5" />
-              {confirmLeave && (
-                <span className="text-xs font-bold">{copy.nextConfirm}</span>
-              )}
-            </button>
-
             {/* Brand mark as the stranger's avatar with a live status dot */}
-            <div className="relative h-9 w-9 shrink-0">
+            <div className="relative h-10 w-10 shrink-0">
               <BrandLogo className="h-full w-full rounded-2xl drop-shadow-[0_4px_14px_rgba(16,185,129,0.3)]" />
               <span
                 className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 ${
@@ -604,6 +588,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
+            {/* Prompt Cards toggle */}
+            {phase === 'connected' && (
+              <button
+                type="button"
+                onClick={() => setCardsOpen((v) => !v)}
+                aria-expanded={cardsOpen}
+                className={`flex h-10 w-10 items-center justify-center rounded-xl border transition active:scale-95 ${
+                  cardsOpen
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
+                }`}
+                title={copy.cardsLabel}
+              >
+                {cardsOpen ? <X className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+              </button>
+            )}
+
             {/* Report */}
             {phase === 'connected' && (
               <button
@@ -616,20 +617,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </button>
             )}
 
-            {/* Double-tap Next */}
+            {/* Leave (double-press confirm) */}
             {phase === 'connected' && (
               <button
                 type="button"
-                onClick={handleNextClick}
-                className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition active:scale-95 ${
-                  confirmNext
+                onClick={handleBackClick}
+                className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition active:scale-95 ${
+                  confirmLeave
                     ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                     : 'border-white/15 bg-white/[0.09] text-white hover:bg-white/[0.15]'
                 }`}
-                title={copy.nextTooltip}
+                title={confirmLeave ? copy.backConfirmHint : copy.leaveBtn}
               >
-                <SkipForward className="h-4 w-4" />
-                <span>{confirmNext ? copy.nextConfirm : copy.nextBtn}</span>
+                <LogOut className="h-4 w-4" />
+                <span>{confirmLeave ? copy.nextConfirm : copy.leaveBtn}</span>
               </button>
             )}
           </div>
@@ -1094,16 +1095,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <form onSubmit={handleSubmit} className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setCardsOpen((v) => !v)}
-                aria-expanded={cardsOpen}
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition active:scale-95 ${
-                  cardsOpen
-                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
-                    : 'border-white/12 bg-white/[0.05] text-slate-300 hover:border-white/25 hover:text-white'
+                onClick={handleNextClick}
+                className={`flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-2xl border font-bold transition active:scale-95 ${
+                  confirmNext
+                    ? 'border-amber-400/60 bg-amber-500/20 px-3 text-amber-200'
+                    : 'w-12 border-white/12 bg-white/[0.05] text-slate-300 hover:border-white/25 hover:text-white sm:w-auto sm:px-3.5'
                 }`}
-                title={copy.cardsLabel}
+                title={copy.nextTooltip}
               >
-                {cardsOpen ? <X className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+                <SkipForward className="h-5 w-5" />
+                {confirmNext ? (
+                  <span className="text-sm">{copy.nextConfirm}</span>
+                ) : (
+                  <span className="hidden text-sm sm:inline">{copy.nextBtn}</span>
+                )}
               </button>
               <input
                 ref={inputRef}

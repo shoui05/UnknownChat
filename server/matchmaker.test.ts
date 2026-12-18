@@ -39,7 +39,7 @@ class FakeSocket {
   }
 }
 
-function createHarness() {
+function createHarness(disconnectGraceMs?: number) {
   const roomEmits: RecordedEmit[] = [];
   const broadcasts: Array<{ event: string; payload: unknown }> = [];
   const io = {
@@ -55,7 +55,7 @@ function createHarness() {
       return true;
     },
   };
-  const engine = new MatchmakerEngine(io as unknown as Server);
+  const engine = new MatchmakerEngine(io as unknown as Server, undefined, disconnectGraceMs);
   return { engine, roomEmits, broadcasts };
 }
 
@@ -74,8 +74,8 @@ function connect(
   socket.trigger('session:init', { anonId, peerId, ...extra });
 }
 
-function matchPair() {
-  const harness = createHarness();
+function matchPair(disconnectGraceMs?: number) {
+  const harness = createHarness(disconnectGraceMs);
   const { engine } = harness;
   const a = new FakeSocket('sock_a');
   const b = new FakeSocket('sock_b');
@@ -204,6 +204,57 @@ test('chat:report records a moderation report and ends the room for the reporter
   assert.ok(report);
   assert.equal(report?.reportedAnonId, 'anon_a');
   assert.equal(report?.last50Messages.length, 1);
+  assert.equal(engine.getStats().activeChats, 0);
+});
+
+test('a refreshed tab can resume its active chat during the disconnect grace period', (t) => {
+  const { engine, roomEmits, a } = matchPair();
+  t.after(() => engine.dispose());
+
+  a.trigger('chat:message', { text: 'hello there' });
+  const roomId = (emitsFor(roomEmits, 'sock_a', 'match:found')[0].payload as { roomId: string })
+    .roomId;
+
+  // Tab refreshes: the old socket disconnects and a new socket connects with the same ids
+  a.trigger('disconnect');
+  const a2 = new FakeSocket('sock_a2');
+  connect(engine, a2, 'anon_a', 'peer_a');
+  a2.trigger('chat:resume', { roomId });
+
+  const resumed = a2.emitted.find((e) => e.event === 'chat:resumed')?.payload as
+    | {
+        matchInfo: { roomId: string; partnerAnonId: string };
+        messages: Array<{ text: string }>;
+        unlockState: { totalMessages: number };
+      }
+    | undefined;
+  assert.ok(resumed);
+  assert.equal(resumed?.matchInfo.roomId, roomId);
+  assert.equal(resumed?.matchInfo.partnerAnonId, 'anon_b');
+  assert.equal(resumed?.messages.length, 1);
+  assert.equal(resumed?.messages[0].text, 'hello there');
+  assert.equal(resumed?.unlockState.totalMessages, 1);
+
+  // The partner is not kicked while the tab reloads
+  assert.equal(emitsFor(roomEmits, 'sock_b', 'chat:ended').length, 0);
+
+  // Chat keeps working on the resumed socket
+  a2.trigger('chat:message', { text: 'i am back' });
+  assert.equal(emitsFor(roomEmits, 'sock_b', 'chat:message').length, 2);
+});
+
+test('room ends with disconnected after the grace period if the tab does not return', async (t) => {
+  const { engine, roomEmits, a } = matchPair(30);
+  t.after(() => engine.dispose());
+
+  a.trigger('disconnect');
+  assert.equal(emitsFor(roomEmits, 'sock_b', 'chat:ended').length, 0);
+
+  await new Promise((resolve) => setTimeout(resolve, 90));
+
+  const ended = emitsFor(roomEmits, 'sock_b', 'chat:ended');
+  assert.equal(ended.length, 1);
+  assert.equal((ended[0].payload as { reason: string }).reason, 'disconnected');
   assert.equal(engine.getStats().activeChats, 0);
 });
 

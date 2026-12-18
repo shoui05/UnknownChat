@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import type {
+  ChatResumedPayload,
   FriendEntry,
   FriendPresenceMap,
   FriendUnlockState,
@@ -17,8 +18,10 @@ import type {
 import { THEME_CONFIG, getCopy } from './lib/i18n';
 import { soundEngine } from './lib/sound';
 import {
+  clearActiveRoomId,
   getOrCreateAnonId,
   getOrCreatePeerId,
+  loadActiveRoomId,
   loadAgeConfirmed,
   loadBlockedIds,
   loadFriends,
@@ -26,6 +29,7 @@ import {
   loadSoundEnabled,
   loadTheme,
   loadUiLanguage,
+  saveActiveRoomId,
   saveAgeConfirmed,
   saveBlockedIds,
   saveFriends,
@@ -106,8 +110,12 @@ export function App() {
   const searchingRef = useRef(false);
   const friendsRef = useRef(friends);
   const blockedRef = useRef(blockedIds);
+  const viewRef = useRef(view);
+  const chatPhaseRef = useRef(chatPhase);
   friendsRef.current = friends;
   blockedRef.current = blockedIds;
+  viewRef.current = view;
+  chatPhaseRef.current = chatPhase;
 
   // Track the visual viewport so the composer stays glued to the mobile keyboard
   useEffect(() => {
@@ -151,6 +159,11 @@ export function App() {
         blockedIds: blockedRef.current,
         friendIds: friendsRef.current.map((f) => f.anonId),
       });
+      // If this tab was in a chat (page refresh or network blip), rejoin it
+      const savedRoomId = loadActiveRoomId();
+      if (savedRoomId) {
+        socket.emit('chat:resume', { roomId: savedRoomId });
+      }
     });
 
     socket.on('disconnect', () => {
@@ -172,6 +185,7 @@ export function App() {
 
     socket.on('match:found', (payload: MatchFoundPayload) => {
       searchingRef.current = false;
+      saveActiveRoomId(payload.roomId);
       setView('chat');
       setChatPhase('connected');
       setMatchInfo(payload);
@@ -183,6 +197,30 @@ export function App() {
       setFriendsOpen(false);
       setQueuePosition(0);
       soundEngine.playMatch();
+    });
+
+    socket.on('chat:resumed', (payload: ChatResumedPayload) => {
+      searchingRef.current = false;
+      saveActiveRoomId(payload.matchInfo.roomId);
+      setView('chat');
+      setChatPhase('connected');
+      setMatchInfo(payload.matchInfo);
+      setMessages(Array.isArray(payload.messages) ? payload.messages : []);
+      setUnlockState(payload.unlockState || INITIAL_UNLOCK);
+      setPartnerTyping(false);
+      setEndedReason(null);
+      setErrorBanner(null);
+      setFriendsOpen(false);
+      setQueuePosition(0);
+    });
+
+    socket.on('chat:resume_failed', () => {
+      clearActiveRoomId();
+      if (viewRef.current === 'chat' && chatPhaseRef.current === 'connected') {
+        setChatPhase('ended');
+        setEndedReason('disconnected');
+        setPartnerTyping(false);
+      }
     });
 
     socket.on('chat:message', (msg: WireMessage) => {
@@ -221,6 +259,7 @@ export function App() {
       'chat:ended',
       (payload: { reason: 'partner_left' | 'you_left' | 'reported' | 'disconnected' }) => {
         if (searchingRef.current) return;
+        clearActiveRoomId();
         setChatPhase('ended');
         setPartnerTyping(false);
         setEndedReason(payload.reason);
@@ -314,6 +353,7 @@ export function App() {
 
   const startSearching = useCallback(() => {
     searchingRef.current = true;
+    clearActiveRoomId();
     setView('chat');
     setChatPhase('searching');
     setMatchInfo(null);
@@ -342,6 +382,7 @@ export function App() {
 
   const handleGoHome = () => {
     searchingRef.current = false;
+    clearActiveRoomId();
     setQueuePosition(0);
     if (view === 'chat') {
       if (chatPhase === 'searching') {
@@ -356,6 +397,7 @@ export function App() {
 
   const handleNextChat = () => {
     searchingRef.current = true;
+    clearActiveRoomId();
     socketRef.current?.emit('chat:next');
     setChatPhase('searching');
     setMatchInfo(null);
