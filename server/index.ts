@@ -21,7 +21,9 @@ import {
   updateSiteConfig,
 } from './moderation';
 
-const PORT = Number(process.env.PORT) || 3001;
+// Render injects PORT (default 10000); fall back to 10000 in production so
+// the health check can always reach the instance even if PORT is missing.
+const PORT = Number(process.env.PORT) || (process.env.NODE_ENV === 'production' ? 10000 : 3001);
 const CORS_ORIGIN = process.env.CORS_ORIGIN
   ? process.env.CORS_ORIGIN.split(',').map((s) => s.trim())
   : undefined;
@@ -149,12 +151,23 @@ app.post('/api/admin/users/:anonId/action', requireAdmin, (req, res) => {
 // Serve built Vite client in production (or when dist/ exists)
 const distPath = path.resolve(process.cwd(), 'dist');
 if (fs.existsSync(distPath)) {
-  app.use(express.static(distPath, { maxAge: '1d' }));
+  app.use(
+    express.static(distPath, {
+      maxAge: '1d',
+      setHeaders: (res, filePath) => {
+        // Never cache the HTML shell so new deploys show up immediately
+        if (filePath.endsWith('index.html')) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        }
+      },
+    }),
+  );
   app.use((req, res, next) => {
     if (req.method !== 'GET' || req.path.startsWith('/api')) {
       next();
       return;
     }
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.sendFile(path.join(distPath, 'index.html'));
   });
 }
@@ -168,8 +181,14 @@ const moderationPruneInterval = setInterval(() => {
 }, 10 * 60 * 1000);
 moderationPruneInterval.unref();
 
-server.listen(PORT, () => {
-  console.log(`UnknownChat server listening on http://localhost:${PORT}`);
+server.on('error', (err) => {
+  console.error('[server] failed to start:', err);
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(
+    `UnknownChat server listening on http://0.0.0.0:${PORT} (env=${process.env.NODE_ENV || 'development'})`,
+  );
 });
 
 const shutdown = () => {
