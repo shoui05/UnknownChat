@@ -1,36 +1,36 @@
-import type { ReportReason, WireMessage } from '../shared/types';
+import type {
+  ModerationReportSummary,
+  ReportReason,
+  SiteControlConfig,
+  WireMessage,
+} from '../shared/types';
 
 export interface TrustRecord {
   violations: number;
   reportsReceived: number;
   quietZoneUntil: number;
+  bannedUntil: number;
   lastUpdated: number;
 }
 
-export interface ModerationReportRecord {
-  id: string;
-  roomId: string;
-  reporterAnonId: string;
-  reportedAnonId: string;
-  reason: ReportReason;
-  details?: string;
-  createdAt: number;
+export interface ModerationReportRecord extends ModerationReportSummary {
   expiresAt: number;
-  last50Messages: Array<{
-    fromAnonId: string;
-    text: string;
-    timestamp: number;
-  }>;
 }
 
 const trustStore = new Map<string, TrustRecord>();
 const reportStore: ModerationReportRecord[] = [];
 const rateWindows = new Map<string, number[]>();
 
+let siteConfig: SiteControlConfig = {
+  maintenanceMode: false,
+  announcement: '',
+};
+
 const QUIET_ZONE_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 const REPORT_RETENTION_MS = 24 * 60 * 60 * 1000; // 24 hours max for reported evidence
+const TRUST_RETENTION_MS = 24 * 60 * 60 * 1000; // idle trust records are pruned after 24h
+const RATE_WINDOW_RETENTION_MS = 60 * 1000; // stale per-socket rate windows are pruned after 1m
 
-// Patterns to guard against spam, phishing links, severe harassment, and underage solicitation
 const BLOCKED_URL_REGEX =
   /(https?:\/\/[^\s]+|www\.[^\s]+|\b[a-z0-9-]+\.(xyz|tk|ml|ga|cf|gq|top|click|link|ru|bit\.ly|tinyurl)\b)/i;
 
@@ -43,6 +43,20 @@ const EXPLICIT_OR_ABUSE_PATTERNS: RegExp[] = [
 
 const SPAM_REPEAT_REGEX = /(.)\1{14,}/;
 
+export function getSiteConfig(): SiteControlConfig {
+  return { ...siteConfig };
+}
+
+export function updateSiteConfig(partial: Partial<SiteControlConfig>): SiteControlConfig {
+  if (typeof partial.maintenanceMode === 'boolean') {
+    siteConfig.maintenanceMode = partial.maintenanceMode;
+  }
+  if (typeof partial.announcement === 'string') {
+    siteConfig.announcement = partial.announcement.trim().slice(0, 240);
+  }
+  return getSiteConfig();
+}
+
 export function getTrustRecord(anonId: string): TrustRecord {
   const existing = trustStore.get(anonId);
   if (existing) return existing;
@@ -50,6 +64,7 @@ export function getTrustRecord(anonId: string): TrustRecord {
     violations: 0,
     reportsReceived: 0,
     quietZoneUntil: 0,
+    bannedUntil: 0,
     lastUpdated: Date.now(),
   };
   trustStore.set(anonId, fresh);
@@ -60,6 +75,32 @@ export function isInQuietZone(anonId: string): boolean {
   const rec = trustStore.get(anonId);
   if (!rec) return false;
   return rec.quietZoneUntil > Date.now();
+}
+
+export function isBanned(anonId: string): boolean {
+  const rec = trustStore.get(anonId);
+  if (!rec) return false;
+  return rec.bannedUntil > Date.now();
+}
+
+export function setQuietZone(anonId: string, durationMs: number): void {
+  const rec = getTrustRecord(anonId);
+  rec.quietZoneUntil = durationMs > 0 ? Date.now() + durationMs : 0;
+  rec.lastUpdated = Date.now();
+}
+
+export function setBan(anonId: string, durationMs: number): void {
+  const rec = getTrustRecord(anonId);
+  rec.bannedUntil = durationMs > 0 ? Date.now() + durationMs : 0;
+  rec.lastUpdated = Date.now();
+}
+
+export function releaseUser(anonId: string): void {
+  const rec = getTrustRecord(anonId);
+  rec.violations = 0;
+  rec.quietZoneUntil = 0;
+  rec.bannedUntil = 0;
+  rec.lastUpdated = Date.now();
 }
 
 export function flagViolation(anonId: string, weight = 1): boolean {
@@ -141,6 +182,43 @@ export function sanitizeAndFilterMessage(
   return { ok: true, text: trimmed };
 }
 
+async function dispatchWebhookAlert(report: ModerationReportRecord): Promise<void> {
+  const discordUrl = process.env.DISCORD_WEBHOOK_URL;
+  const tgToken = process.env.TELEGRAM_BOT_TOKEN;
+  const tgChatId = process.env.TELEGRAM_CHAT_ID;
+
+  const summary =
+    `🚨 UnknownChat BD Report [${report.reason.toUpperCase()}]\n` +
+    `• Reported: ${report.reportedAnonId}\n` +
+    `• Reporter: ${report.reporterAnonId}\n` +
+    (report.details ? `• Details: ${report.details}\n` : '') +
+    `• Last messages captured: ${report.last50Messages.length}`;
+
+  if (discordUrl) {
+    try {
+      await fetch(discordUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: summary }),
+      });
+    } catch {
+      // ignore webhook delivery failures
+    }
+  }
+
+  if (tgToken && tgChatId) {
+    try {
+      await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_id: tgChatId, text: summary }),
+      });
+    } catch {
+      // ignore webhook delivery failures
+    }
+  }
+}
+
 export function recordModerationReport(params: {
   roomId: string;
   reporterAnonId: string;
@@ -148,7 +226,7 @@ export function recordModerationReport(params: {
   reason: ReportReason;
   details?: string;
   roomMessages: WireMessage[];
-}): { quietZoned: boolean } {
+}): { quietZoned: boolean; report: ModerationReportRecord } {
   const now = Date.now();
   const last50 = params.roomMessages.slice(-50).map((m) => ({
     fromAnonId: m.fromAnonId,
@@ -156,7 +234,7 @@ export function recordModerationReport(params: {
     timestamp: m.timestamp,
   }));
 
-  reportStore.push({
+  const report: ModerationReportRecord = {
     id: `rep_${now}_${Math.random().toString(36).slice(2, 8)}`,
     roomId: params.roomId,
     reporterAnonId: params.reporterAnonId,
@@ -165,8 +243,11 @@ export function recordModerationReport(params: {
     details: params.details?.slice(0, 300),
     createdAt: now,
     expiresAt: now + REPORT_RETENTION_MS,
+    resolved: false,
     last50Messages: last50,
-  });
+  };
+
+  reportStore.unshift(report);
 
   // Purge expired reports
   for (let i = reportStore.length - 1; i >= 0; i--) {
@@ -180,22 +261,103 @@ export function recordModerationReport(params: {
   targetRec.lastUpdated = now;
 
   const severe = params.reason === 'underage' || params.reason === 'explicit';
+  let quietZoned = false;
   if (severe || targetRec.reportsReceived >= 2) {
     targetRec.quietZoneUntil = now + QUIET_ZONE_DURATION_MS;
-    return { quietZoned: true };
+    quietZoned = true;
   }
 
-  return { quietZoned: false };
+  void dispatchWebhookAlert(report);
+
+  return { quietZoned, report };
 }
 
-export function getModerationStats(): { activeReports: number; quietZoneActiveCount: number } {
+export function resolveReport(reportId: string): boolean {
+  const found = reportStore.find((r) => r.id === reportId);
+  if (!found) return false;
+  found.resolved = true;
+  return true;
+}
+
+export function pruneModerationState(now = Date.now()): void {
+  // Drop expired reports
+  for (let i = reportStore.length - 1; i >= 0; i--) {
+    if (reportStore[i].expiresAt <= now) {
+      reportStore.splice(i, 1);
+    }
+  }
+
+  // Drop idle trust records that have no active restrictions
+  for (const [anonId, rec] of trustStore.entries()) {
+    const hasActiveRestriction = rec.quietZoneUntil > now || rec.bannedUntil > now;
+    if (!hasActiveRestriction && now - rec.lastUpdated > TRUST_RETENTION_MS) {
+      trustStore.delete(anonId);
+    }
+  }
+
+  // Drop stale rate-limit windows
+  for (const [socketId, stamps] of rateWindows.entries()) {
+    const newest = stamps[stamps.length - 1];
+    if (!newest || now - newest > RATE_WINDOW_RETENTION_MS) {
+      rateWindows.delete(socketId);
+    }
+  }
+}
+
+export function getModerationStats(): {
+  activeReports: number;
+  unresolvedReports: number;
+  quietZoneActiveCount: number;
+  bannedCount: number;
+} {
   const now = Date.now();
   let quietZoneActiveCount = 0;
+  let bannedCount = 0;
   for (const rec of trustStore.values()) {
     if (rec.quietZoneUntil > now) quietZoneActiveCount++;
+    if (rec.bannedUntil > now) bannedCount++;
   }
+  const active = reportStore.filter((r) => r.expiresAt > now);
   return {
-    activeReports: reportStore.filter((r) => r.expiresAt > now).length,
+    activeReports: active.length,
+    unresolvedReports: active.filter((r) => !r.resolved).length,
     quietZoneActiveCount,
+    bannedCount,
   };
+}
+
+export function getAdminReports(): ModerationReportSummary[] {
+  const now = Date.now();
+  return reportStore
+    .filter((r) => r.expiresAt > now)
+    .slice(0, 100)
+    .map(({ expiresAt: _exp, ...summary }) => summary);
+}
+
+export function getFlaggedUsers(): Array<{
+  anonId: string;
+  violations: number;
+  reportsReceived: number;
+  quietZoneUntil: number;
+  bannedUntil: number;
+}> {
+  const list: Array<{
+    anonId: string;
+    violations: number;
+    reportsReceived: number;
+    quietZoneUntil: number;
+    bannedUntil: number;
+  }> = [];
+  for (const [anonId, rec] of trustStore.entries()) {
+    if (rec.violations > 0 || rec.reportsReceived > 0 || rec.quietZoneUntil > 0 || rec.bannedUntil > 0) {
+      list.push({
+        anonId,
+        violations: rec.violations,
+        reportsReceived: rec.reportsReceived,
+        quietZoneUntil: rec.quietZoneUntil,
+        bannedUntil: rec.bannedUntil,
+      });
+    }
+  }
+  return list.sort((a, b) => b.reportsReceived - a.reportsReceived || b.violations - a.violations);
 }

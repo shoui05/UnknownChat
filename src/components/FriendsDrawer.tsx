@@ -42,33 +42,33 @@ export const FriendsDrawer: React.FC<FriendsDrawerProps> = ({
   const themeStyle = THEME_CONFIG[theme];
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <div className="flex h-full w-full max-w-md flex-col border-l border-white/12 bg-slate-950/95 shadow-2xl">
+    <div className="animate-fade-in fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+      <div className="animate-drawer-in flex h-full w-full max-w-md flex-col border-l border-white/12 bg-slate-950/95 shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <Users className={`h-5 w-5 ${themeStyle.accentText}`} />
-            <h2 className="text-base font-bold text-white">{copy.friendsTitle}</h2>
+            <h2 className="text-lg font-bold text-white">{copy.friendsTitle}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-slate-400 transition hover:bg-white/[0.08] hover:text-white active:scale-95"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </button>
         </div>
 
         {inviteStatusBanner && (
-          <div className="border-b border-emerald-500/30 bg-emerald-500/12 px-5 py-2.5 text-xs font-medium text-emerald-200">
+          <div className="animate-fade-in border-b border-emerald-500/30 bg-emerald-500/12 px-5 py-2.5 text-sm font-medium text-emerald-200">
             {inviteStatusBanner}
           </div>
         )}
 
         <div className="flex-1 overflow-y-auto p-4">
           {friends.length === 0 ? (
-            <div className="mt-10 rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center">
-              <Users className="mx-auto h-8 w-8 text-slate-500" />
-              <p className="mt-3 text-xs leading-relaxed text-slate-400">{copy.friendsEmpty}</p>
+            <div className="animate-fade-up mt-10 rounded-2xl border border-white/10 bg-white/[0.03] p-6 text-center">
+              <Users className="animate-float-soft mx-auto h-10 w-10 text-slate-500" />
+              <p className="mt-3 text-sm leading-relaxed text-slate-400">{copy.friendsEmpty}</p>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -109,22 +109,26 @@ export const FriendsDrawer: React.FC<FriendsDrawerProps> = ({
                               onChange={(e) => setDraftName(e.target.value)}
                               maxLength={24}
                               autoFocus
-                              className="w-32 rounded-lg border border-white/20 bg-slate-900 px-2 py-1 text-xs text-white focus:outline-none"
+                              className="w-36 rounded-lg border border-white/20 bg-slate-900 px-2.5 py-1.5 text-sm text-white focus:outline-none"
                             />
                             <button
                               type="submit"
-                              className="rounded-lg bg-emerald-500/20 p-1 text-emerald-300"
+                              className="rounded-lg bg-emerald-500/20 p-1.5 text-emerald-300"
                             >
-                              <Check className="h-3.5 w-3.5" />
+                              <Check className="h-4 w-4" />
                             </button>
                           </form>
                         ) : (
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-bold text-white">
+                            <p className="truncate text-base font-bold text-white">
                               {friend.nickname}
                             </p>
-                            <p className="text-[11px] capitalize text-slate-400">
-                              {status === 'in_chat' ? 'In a chat' : status}
+                            <p className="text-xs text-slate-400">
+                              {status === 'online'
+                                ? copy.statusOnline
+                                : status === 'in_chat'
+                                  ? copy.statusInChat
+                                  : copy.statusOffline}
                             </p>
                           </div>
                         )}
@@ -135,9 +139,9 @@ export const FriendsDrawer: React.FC<FriendsDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => onInviteFriend(friend.anonId)}
-                            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition ${themeStyle.accentSoft}`}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-bold transition active:scale-95 ${themeStyle.accentSoft}`}
                           >
-                            <Send className="h-3 w-3" />
+                            <Send className="h-3.5 w-3.5" />
                             <span>{copy.inviteBtn}</span>
                           </button>
                         )}
@@ -147,18 +151,18 @@ export const FriendsDrawer: React.FC<FriendsDrawerProps> = ({
                             setEditingId(friend.anonId);
                             setDraftName(friend.nickname);
                           }}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-white/[0.08] hover:text-white"
-                          title="Rename"
+                          className="rounded-lg p-2 text-slate-400 hover:bg-white/[0.08] hover:text-white"
+                          title={copy.renameTitle}
                         >
-                          <Edit2 className="h-3.5 w-3.5" />
+                          <Edit2 className="h-4 w-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => onRemoveFriend(friend.anonId)}
-                          className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
-                          title="Remove"
+                          className="rounded-lg p-2 text-slate-400 hover:bg-rose-500/15 hover:text-rose-300"
+                          title={copy.removeTitle}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
@@ -168,7 +172,7 @@ export const FriendsDrawer: React.FC<FriendsDrawerProps> = ({
                         {friend.sharedInterests.map((tag) => (
                           <span
                             key={tag}
-                            className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-300"
+                            className="rounded-md bg-white/[0.06] px-2 py-0.5 text-xs text-slate-300"
                           >
                             #{tag}
                           </span>

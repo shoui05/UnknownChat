@@ -7,10 +7,12 @@ import {
   ChevronUp,
   Globe2,
   Lock,
+  MessageCircle,
   Plus,
   ShieldCheck,
   Sparkles,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   PRESET_INTERESTS,
@@ -96,53 +98,107 @@ export const LandingView: React.FC<LandingViewProps> = ({
     onStartChat();
   };
 
-  // STEP 1: Zero-scroll clean Hero screen
+  // STEP 1: Premium hero screen (scrolls only if a very small screen needs it)
   if (step === 'welcome') {
+    const steps = [
+      {
+        title: copy.howStep1Title,
+        desc: copy.howStep1Desc,
+        icon: Sparkles,
+        color: 'text-emerald-400',
+      },
+      {
+        title: copy.howStep2Title,
+        desc: copy.howStep2Desc,
+        icon: Zap,
+        color: 'text-cyan-400',
+      },
+      {
+        title: copy.howStep3Title,
+        desc: copy.howStep3Desc,
+        icon: MessageCircle,
+        color: 'text-amber-400',
+      },
+    ];
+
     return (
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-4 text-center sm:px-6">
-        <div className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-3.5 py-1.5 text-xs font-medium text-slate-300 backdrop-blur-md">
-          <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span>{copy.tagline}</span>
-          <span className="text-slate-600">•</span>
-          <span className="font-mono-code font-semibold text-white">
-            {stats.onlineUsers} {copy.onlineNow}
-          </span>
-        </div>
+      <main className="flex w-full flex-1 flex-col px-4 py-5 sm:px-6">
+        <div className="m-auto flex w-full max-w-3xl flex-col items-center text-center">
+          <div className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-medium text-slate-300 backdrop-blur-md sm:text-sm">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>{copy.tagline}</span>
+            <span className="text-slate-600">•</span>
+            <span className="font-mono-code font-semibold text-white">
+              {stats.onlineUsers} {copy.onlineNow}
+            </span>
+          </div>
 
-        <h1 className="mt-5 text-3xl font-extrabold tracking-tight text-white sm:text-5xl md:text-6xl sm:leading-[1.1]">
-          {copy.heroTitle}
-        </h1>
+          <h1 className="animate-fade-up anim-delay-1 mt-5 text-4xl font-extrabold tracking-tight text-white sm:text-5xl md:text-6xl sm:leading-[1.1]">
+            {copy.heroTitle}
+          </h1>
 
-        <p className="mt-4 max-w-xl text-sm leading-relaxed text-slate-300/90 sm:text-base">
-          {copy.heroSub}
-        </p>
+          <p className="animate-fade-up anim-delay-2 mt-4 max-w-xl text-base leading-relaxed text-slate-300/90 sm:text-lg">
+            {copy.heroSub}
+          </p>
 
-        {/* Primary CTA immediately above the fold */}
-        <div className="mt-7 flex w-full max-w-xs flex-col items-center gap-3 sm:max-w-sm">
-          <button
-            type="button"
-            onClick={() => onChangeStep('setup')}
-            className={`flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r px-6 py-3.5 text-base font-extrabold shadow-xl transition active:scale-[0.98] ${themeStyle.accentBtn}`}
-          >
-            <span>{copy.startChatting}</span>
-            <ArrowRight className="h-5 w-5" />
-          </button>
-        </div>
+          {/* Primary CTA immediately above the fold */}
+          <div className="animate-fade-up anim-delay-3 mt-7 flex w-full max-w-xs flex-col items-center gap-3 sm:max-w-sm">
+            <button
+              type="button"
+              onClick={() => onChangeStep('setup')}
+              className={`group relative flex min-h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-r px-6 py-4 text-base font-extrabold shadow-xl transition hover:brightness-110 active:scale-[0.98] sm:text-lg ${themeStyle.accentBtn}`}
+            >
+              <span className="animate-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/25 blur-md" />
+              <span className="relative">{copy.startChatting}</span>
+              <ArrowRight className="relative h-5 w-5 transition-transform group-hover:translate-x-1" />
+            </button>
+          </div>
 
-        {/* Compact inline trust pills */}
-        <div className="mt-7 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
-          {copy.trustPills.map((label, idx) => {
-            const Icon = idx === 0 ? Sparkles : idx === 1 ? Lock : ShieldCheck;
-            return (
-              <div
-                key={label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-[11px] font-medium text-slate-300 sm:text-xs"
-              >
-                <Icon className={`h-3.5 w-3.5 ${themeStyle.accentText}`} />
-                <span>{label}</span>
-              </div>
-            );
-          })}
+          {/* Compact inline trust pills */}
+          <div className="animate-fade-up anim-delay-4 mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+            {copy.trustPills.map((label, idx) => {
+              const Icon = idx === 0 ? Sparkles : idx === 1 ? Lock : ShieldCheck;
+              return (
+                <div
+                  key={label}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-2 text-xs font-medium text-slate-300 sm:text-sm"
+                >
+                  <Icon className={`h-4 w-4 ${themeStyle.accentText}`} />
+                  <span>{label}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* How it works */}
+          <div className="animate-fade-up anim-delay-5 mt-8 w-full">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400 sm:text-sm">
+              {copy.howItWorksTitle}
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-3 sm:gap-3">
+              {steps.map((s, idx) => (
+                <div
+                  key={s.title}
+                  className={`animate-fade-up anim-delay-${idx + 3} flex items-start gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 transition hover:border-white/20 hover:bg-white/[0.06]`}
+                >
+                  <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05]">
+                    <s.icon className={`h-4 w-4 ${s.color}`} />
+                    <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-800 font-mono-code text-[10px] font-bold text-slate-200">
+                      {idx + 1}
+                    </span>
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-bold text-white sm:text-base">
+                      {s.title}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-slate-400 sm:text-sm">
+                      {s.desc}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       </main>
     );
@@ -150,8 +206,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
   // STEP 2: Focused Preferences & 18+ Gate before matching
   return (
-    <main className="mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-center px-3 py-4 sm:px-5">
-      <div className="w-full rounded-3xl border border-white/12 bg-slate-900/75 p-4 shadow-2xl backdrop-blur-2xl sm:p-6">
+    <main className="flex w-full flex-1 flex-col px-3 py-4 sm:px-5">
+      <div className="animate-fade-up m-auto w-full max-w-xl rounded-3xl border border-white/12 bg-slate-900/75 p-4 shadow-2xl backdrop-blur-2xl sm:p-6">
         {/* Step header */}
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] pb-3.5">
           <button
@@ -163,15 +219,15 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <span>{copy.backBtn}</span>
           </button>
           <div className="text-right">
-            <h2 className="text-sm font-bold text-white sm:text-base">{copy.step2Title}</h2>
-            <p className="text-[11px] text-slate-400">{copy.step2Sub}</p>
+            <h2 className="text-base font-bold text-white sm:text-lg">{copy.step2Title}</h2>
+            <p className="text-xs text-slate-400">{copy.step2Sub}</p>
           </div>
         </div>
 
         {/* Language Preference */}
         <div className="mt-4">
-          <label className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-            <Globe2 className="h-3.5 w-3.5" />
+          <label className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
+            <Globe2 className="h-4 w-4" />
             {copy.pickLang}
           </label>
           <div className="mt-2 grid grid-cols-3 gap-2">
@@ -203,7 +259,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
         {/* Mood Picker */}
         <div className="mt-4">
-          <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
             {copy.pickMood}
           </label>
           <div className="mt-2 flex flex-wrap gap-1.5 sm:gap-2">
@@ -236,7 +292,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             className="flex w-full items-center justify-between text-left"
           >
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-300">
                 {copy.pickInterests}
               </span>
               <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono-code text-[10px] text-slate-300">
@@ -256,7 +312,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               {prefs.interests.map((tag) => (
                 <span
                   key={tag}
-                  className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${themeStyle.accentSoft}`}
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium ${themeStyle.accentSoft}`}
                 >
                   #{tag}
                 </span>
@@ -353,7 +409,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             >
               {ageConfirmed && <Check className="h-3 w-3 stroke-[3]" />}
             </span>
-            <span className="text-xs leading-relaxed text-slate-300">
+            <span className="text-sm leading-relaxed text-slate-300">
               {copy.ageConfirmLabel}{' '}
               <span
                 onClick={(e) => {
@@ -362,7 +418,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 }}
                 className="underline decoration-slate-500 underline-offset-2 hover:text-white"
               >
-                Safety Rules
+                {copy.safetyRulesLabel}
               </span>
             </span>
           </button>
@@ -377,10 +433,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <button
           type="button"
           onClick={handleFindStranger}
-          className={`mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r px-5 py-3 text-sm font-extrabold shadow-lg transition active:scale-[0.98] ${themeStyle.accentBtn}`}
+          className={`mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r px-5 py-3.5 text-base font-extrabold shadow-lg transition active:scale-[0.98] ${themeStyle.accentBtn}`}
         >
           <span>{copy.findStranger}</span>
-          <ArrowRight className="h-4 w-4" />
+          <ArrowRight className="h-5 w-5" />
         </button>
       </div>
     </main>

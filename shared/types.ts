@@ -97,4 +97,44 @@ export const PRESET_INTERESTS = [
   'Food & Chai',
 ] as const;
 
-export const REACTION_EMOJIS = ['❤️', '😂', '🔥', '😮', '👍', '☕'] as const;
+export const REACTION_EMOJIS = ['❤️', '😂', '🔥', '😮', '👍', '😢'] as const;
+
+export interface ModerationReportSummary {
+  id: string;
+  roomId: string;
+  reporterAnonId: string;
+  reportedAnonId: string;
+  reason: ReportReason;
+  details?: string;
+  createdAt: number;
+  resolved: boolean;
+  last50Messages: Array<{
+    fromAnonId: string;
+    text: string;
+    timestamp: number;
+  }>;
+}
+
+export interface SiteControlConfig {
+  maintenanceMode: boolean;
+  announcement: string;
+}
+
+export interface AdminDashboardSnapshot {
+  stats: LiveStats;
+  moderation: {
+    activeReports: number;
+    unresolvedReports: number;
+    quietZoneActiveCount: number;
+    bannedCount: number;
+  };
+  config: SiteControlConfig;
+  reports: ModerationReportSummary[];
+  flaggedUsers: Array<{
+    anonId: string;
+    violations: number;
+    reportsReceived: number;
+    quietZoneUntil: number;
+    bannedUntil: number;
+  }>;
+}

@@ -9,11 +9,12 @@ import type {
   MatchFoundPayload,
   MatchPreferences,
   ReportReason,
+  SiteControlConfig,
   ThemeId,
   UiLanguage,
   WireMessage,
 } from '../shared/types';
-import { THEME_CONFIG } from './lib/i18n';
+import { THEME_CONFIG, getCopy } from './lib/i18n';
 import { soundEngine } from './lib/sound';
 import {
   getOrCreateAnonId,
@@ -71,6 +72,11 @@ export function App() {
   const [presence, setPresence] = useState<FriendPresenceMap>({});
 
   const [connected, setConnected] = useState(false);
+  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
+  const [siteConfig, setSiteConfig] = useState<SiteControlConfig>({
+    maintenanceMode: false,
+    announcement: '',
+  });
   const [stats, setStats] = useState<LiveStats>({
     onlineUsers: 1,
     activeChats: 0,
@@ -81,6 +87,7 @@ export function App() {
   const [landingStep, setLandingStep] = useState<'welcome' | 'setup'>('welcome');
   const [chatPhase, setChatPhase] = useState<ChatScreenPhase>('searching');
   const [queueQuietZone, setQueueQuietZone] = useState(false);
+  const [queuePosition, setQueuePosition] = useState(0);
   const [matchInfo, setMatchInfo] = useState<MatchFoundPayload | null>(null);
   const [messages, setMessages] = useState<WireMessage[]>([]);
   const [partnerTyping, setPartnerTyping] = useState(false);
@@ -97,6 +104,7 @@ export function App() {
   const [inviteStatusBanner, setInviteStatusBanner] = useState<string | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
+  const searchingRef = useRef(false);
   const friendsRef = useRef(friends);
   const blockedRef = useRef(blockedIds);
   friendsRef.current = friends;
@@ -112,6 +120,26 @@ export function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  // Track the visual viewport so the composer stays above the mobile keyboard
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const update = () => {
+      const next = vv ? vv.height : window.innerHeight;
+      setViewportHeight(Math.round(next));
+    };
+    update();
+    vv?.addEventListener('resize', update);
+    vv?.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    return () => {
+      vv?.removeEventListener('resize', update);
+      vv?.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+    };
   }, []);
 
   // Socket.IO initialization
@@ -141,11 +169,17 @@ export function App() {
       setStats(nextStats);
     });
 
+    socket.on('site:config', (config: SiteControlConfig) => {
+      setSiteConfig(config);
+    });
+
     socket.on('queue:waiting', (payload: { position: number; quietZone: boolean }) => {
       setQueueQuietZone(Boolean(payload.quietZone));
+      setQueuePosition(Number(payload.position) || 0);
     });
 
     socket.on('match:found', (payload: MatchFoundPayload) => {
+      searchingRef.current = false;
       setView('chat');
       setChatPhase('connected');
       setMatchInfo(payload);
@@ -155,6 +189,7 @@ export function App() {
       setErrorBanner(null);
       setUnlockState(INITIAL_UNLOCK);
       setFriendsOpen(false);
+      setQueuePosition(0);
       soundEngine.playMatch();
     });
 
@@ -193,6 +228,7 @@ export function App() {
     socket.on(
       'chat:ended',
       (payload: { reason: 'partner_left' | 'you_left' | 'reported' | 'disconnected' }) => {
+        if (searchingRef.current) return;
         setChatPhase('ended');
         setPartnerTyping(false);
         setEndedReason(payload.reason);
@@ -285,28 +321,36 @@ export function App() {
   };
 
   const startSearching = useCallback(() => {
+    searchingRef.current = true;
     setView('chat');
     setChatPhase('searching');
     setMatchInfo(null);
     setMessages([]);
     setEndedReason(null);
     setErrorBanner(null);
+    setQueuePosition(0);
     socketRef.current?.emit('queue:join', prefs);
   }, [prefs]);
 
   const handleCancelSearch = () => {
+    searchingRef.current = false;
     socketRef.current?.emit('queue:leave');
+    setQueuePosition(0);
     setView('landing');
     setLandingStep('welcome');
   };
 
   const handleEditPrefsFromQueue = () => {
+    searchingRef.current = false;
     socketRef.current?.emit('queue:leave');
+    setQueuePosition(0);
     setView('landing');
     setLandingStep('setup');
   };
 
   const handleGoHome = () => {
+    searchingRef.current = false;
+    setQueuePosition(0);
     if (view === 'chat') {
       if (chatPhase === 'searching') {
         socketRef.current?.emit('queue:leave');
@@ -319,11 +363,14 @@ export function App() {
   };
 
   const handleNextChat = () => {
+    searchingRef.current = true;
     socketRef.current?.emit('chat:next');
     setChatPhase('searching');
     setMatchInfo(null);
     setMessages([]);
+    setPartnerTyping(false);
     setEndedReason(null);
+    setQueuePosition(0);
     socketRef.current?.emit('queue:join', prefs);
   };
 
@@ -365,18 +412,33 @@ export function App() {
     setIncomingInvite(null);
   };
 
+  const copy = getCopy(uiLang);
+
+  useEffect(() => {
+    if (!incomingInvite) return;
+    const remaining = incomingInvite.expiresAt - Date.now();
+    if (remaining <= 0) {
+      setIncomingInvite(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setIncomingInvite(null), remaining);
+    return () => window.clearTimeout(timer);
+  }, [incomingInvite]);
+
   const incomingFriendNickname = useMemo(() => {
-    if (!incomingInvite) return 'Friend';
+    if (!incomingInvite) return copy.friendFallback;
     return (
-      friends.find((f) => f.anonId === incomingInvite.fromAnonId)?.nickname || 'Your Friend'
+      friends.find((f) => f.anonId === incomingInvite.fromAnonId)?.nickname ||
+      copy.yourFriendFallback
     );
-  }, [incomingInvite, friends]);
+  }, [incomingInvite, friends, copy]);
 
   const themeStyle = THEME_CONFIG[theme];
 
   return (
     <div
       className={`relative flex h-[100dvh] flex-col overflow-hidden ${themeStyle.bg} text-slate-100`}
+      style={viewportHeight ? { height: `${viewportHeight}px` } : undefined}
     >
       {/* Subtle Ambient Background Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -408,6 +470,18 @@ export function App() {
           onGoHome={handleGoHome}
         />
 
+        {siteConfig.announcement && (
+          <div className="animate-fade-in shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-center text-sm font-medium text-amber-200">
+            {siteConfig.announcement}
+          </div>
+        )}
+
+        {siteConfig.maintenanceMode && (
+          <div className="animate-fade-in shrink-0 border-b border-rose-500/30 bg-rose-500/15 px-4 py-2.5 text-center text-sm font-semibold text-rose-200">
+            {copy.maintenanceBanner}
+          </div>
+        )}
+
         {view === 'landing' ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <LandingView
@@ -430,6 +504,7 @@ export function App() {
             myPeerId={myPeerId}
             stats={stats}
             queueQuietZone={queueQuietZone}
+            queuePosition={queuePosition}
             matchInfo={matchInfo}
             messages={messages}
             partnerTyping={partnerTyping}
@@ -481,14 +556,20 @@ export function App() {
         open={reportOpen}
         onClose={() => setReportOpen(false)}
         onSubmit={handleReportSubmit}
+        uiLang={uiLang}
       />
 
-      <GuidelinesModal open={guidelinesOpen} onClose={() => setGuidelinesOpen(false)} />
+      <GuidelinesModal
+        open={guidelinesOpen}
+        onClose={() => setGuidelinesOpen(false)}
+        uiLang={uiLang}
+      />
 
       <InviteToast
         invite={incomingInvite}
         friendNickname={incomingFriendNickname}
         onRespond={handleRespondInvite}
+        uiLang={uiLang}
       />
     </div>
   );

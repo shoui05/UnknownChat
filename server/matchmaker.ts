@@ -13,9 +13,12 @@ import { pickIcebreaker, pickPromptCard } from './icebreakers';
 import {
   checkMessageRateLimit,
   clearRateLimit,
+  getSiteConfig,
+  isBanned,
   isInQuietZone,
   recordModerationReport,
   sanitizeAndFilterMessage,
+  type ModerationReportRecord,
 } from './moderation';
 
 interface UserSession {
@@ -30,6 +33,7 @@ interface UserSession {
   queueJoinedAt: number;
   lastPartnerPeerId: string | null;
   lastMatchEndedAt: number;
+  lastNextAt: number;
 }
 
 interface ChatRoom {
@@ -66,12 +70,15 @@ export class MatchmakerEngine {
   private pendingInvites = new Map<string, PendingInvite>();
   private queueSweepInterval: NodeJS.Timeout;
   private statsInterval: NodeJS.Timeout;
+  private onReportCallback?: (report: ModerationReportRecord) => void;
 
-  constructor(io: Server) {
+  constructor(io: Server, onReport?: (report: ModerationReportRecord) => void) {
     this.io = io;
+    this.onReportCallback = onReport;
 
     this.queueSweepInterval = setInterval(() => {
       this.tryMatchQueue();
+      this.broadcastQueuePositions();
     }, 1200);
 
     this.statsInterval = setInterval(() => {
@@ -79,9 +86,29 @@ export class MatchmakerEngine {
     }, 4000);
   }
 
+  public kickAnonUser(anonId: string): void {
+    const sockets = this.socketsByAnon.get(anonId);
+    if (!sockets) return;
+    for (const sid of sockets) {
+      this.removeFromQueue(sid);
+      const s = this.sessions.get(sid);
+      if (s?.roomId) {
+        this.endRoom(s.roomId, sid, 'reported');
+      }
+      this.io.to(sid).emit('chat:error', {
+        message: 'Your session has been suspended by moderation.',
+      });
+    }
+    this.broadcastStats();
+  }
+
   public dispose(): void {
     clearInterval(this.queueSweepInterval);
     clearInterval(this.statsInterval);
+    for (const invite of this.pendingInvites.values()) {
+      clearTimeout(invite.timer);
+    }
+    this.pendingInvites.clear();
   }
 
   public getStats(): LiveStats {
@@ -125,12 +152,14 @@ export class MatchmakerEngine {
           queueJoinedAt: existing?.queueJoinedAt || 0,
           lastPartnerPeerId: existing?.lastPartnerPeerId || null,
           lastMatchEndedAt: existing?.lastMatchEndedAt || 0,
+          lastNextAt: existing?.lastNextAt || 0,
         };
 
         this.sessions.set(socket.id, session);
         this.addAnonMapping(session.anonId, socket.id);
 
         socket.emit('stats:update', this.getStats());
+        socket.emit('site:config', getSiteConfig());
         this.sendFriendPresenceTo(session);
         this.notifyFriendsOfPresence(session.anonId);
       },
@@ -152,8 +181,23 @@ export class MatchmakerEngine {
       const session = this.sessions.get(socket.id);
       if (!session) return;
 
+      if (isBanned(session.anonId)) {
+        socket.emit('chat:error', {
+          message: 'Your anonymous session is temporarily suspended for violating safety rules.',
+        });
+        socket.emit('chat:ended', { reason: 'reported' });
+        return;
+      }
+
+      if (getSiteConfig().maintenanceMode) {
+        socket.emit('chat:error', {
+          message: 'Site is briefly in maintenance mode. Please try again shortly.',
+        });
+        return;
+      }
+
       if (session.roomId) {
-        this.endRoom(session.roomId, socket.id, 'you_left');
+        this.endRoom(session.roomId, socket.id, 'you_left', false);
       }
 
       session.queuePrefs = this.normalizePrefs(prefs);
@@ -282,17 +326,21 @@ export class MatchmakerEngine {
       const msg = room.messages.find((m) => m.id === payload?.messageId);
       if (!msg || typeof payload.emoji !== 'string' || payload.emoji.length > 8) return;
 
-      const list = msg.reactions[payload.emoji] || [];
-      const idx = list.indexOf(session.peerId);
-      if (idx >= 0) {
-        list.splice(idx, 1);
-      } else {
-        list.push(session.peerId);
+      // One reaction per user per message: tapping the same emoji removes it,
+      // tapping a different emoji replaces their previous reaction.
+      const alreadyOnTarget = (msg.reactions[payload.emoji] || []).includes(session.peerId);
+
+      for (const [emojiKey, list] of Object.entries(msg.reactions)) {
+        const filtered = list.filter((p) => p !== session.peerId);
+        if (filtered.length === 0) {
+          delete msg.reactions[emojiKey];
+        } else {
+          msg.reactions[emojiKey] = filtered;
+        }
       }
-      if (list.length === 0) {
-        delete msg.reactions[payload.emoji];
-      } else {
-        msg.reactions[payload.emoji] = list;
+
+      if (!alreadyOnTarget) {
+        msg.reactions[payload.emoji] = [...(msg.reactions[payload.emoji] || []), session.peerId];
       }
 
       this.emitToRoom(room, 'chat:message_update', msg);
@@ -361,8 +409,13 @@ export class MatchmakerEngine {
     socket.on('chat:next', () => {
       const session = this.sessions.get(socket.id);
       if (!session) return;
+
+      const now = Date.now();
+      if (now - session.lastNextAt < 1000) return;
+      session.lastNextAt = now;
+
       if (session.roomId) {
-        this.endRoom(session.roomId, socket.id, 'you_left');
+        this.endRoom(session.roomId, socket.id, 'you_left', false);
       }
       this.broadcastStats();
     });
@@ -377,7 +430,7 @@ export class MatchmakerEngine {
 
         const partnerSession = this.getPartnerSession(room, socket.id);
         if (partnerSession) {
-          recordModerationReport({
+          const { report } = recordModerationReport({
             roomId: room.id,
             reporterAnonId: session.anonId,
             reportedAnonId: partnerSession.anonId,
@@ -385,6 +438,7 @@ export class MatchmakerEngine {
             details: payload?.details,
             roomMessages: room.messages,
           });
+          this.onReportCallback?.(report);
           if (payload?.alsoBlock) {
             session.blockedIds.add(partnerSession.anonId);
           }
@@ -434,6 +488,16 @@ export class MatchmakerEngine {
       if (!session || !payload?.toAnonId) return;
 
       const targetAnonId = String(payload.toAnonId);
+
+      if (!session.friendIds.has(targetAnonId)) {
+        socket.emit('invite:status', {
+          inviteId: '',
+          status: 'unavailable',
+          message: 'You can only invite friends.',
+        });
+        return;
+      }
+
       const targetSockets = this.socketsByAnon.get(targetAnonId);
       if (!targetSockets || targetSockets.size === 0) {
         socket.emit('invite:status', {
@@ -453,7 +517,7 @@ export class MatchmakerEngine {
         }
       }
 
-      if (!targetSession) {
+      if (!targetSession || !targetSession.friendIds.has(session.anonId)) {
         socket.emit('invite:status', {
           inviteId: '',
           status: 'unavailable',
@@ -530,8 +594,8 @@ export class MatchmakerEngine {
 
       this.removeFromQueue(sender.socketId);
       this.removeFromQueue(session.socketId);
-      if (sender.roomId) this.endRoom(sender.roomId, sender.socketId, 'you_left');
-      if (session.roomId) this.endRoom(session.roomId, session.socketId, 'you_left');
+      if (sender.roomId) this.endRoom(sender.roomId, sender.socketId, 'you_left', false);
+      if (session.roomId) this.endRoom(session.roomId, session.socketId, 'you_left', false);
 
       this.io.to(sender.socketId).emit('invite:status', {
         inviteId: invite.id,
@@ -587,6 +651,18 @@ export class MatchmakerEngine {
     if (set.size === 0) {
       this.socketsByAnon.delete(anonId);
     }
+  }
+
+  private broadcastQueuePositions(): void {
+    if (this.queue.length === 0) return;
+    this.queue.forEach((socketId, index) => {
+      const session = this.sessions.get(socketId);
+      if (!session || !session.queuePrefs) return;
+      this.io.to(socketId).emit('queue:waiting', {
+        position: index + 1,
+        quietZone: isInQuietZone(session.anonId),
+      });
+    });
   }
 
   private removeFromQueue(socketId: string): void {
@@ -766,6 +842,7 @@ export class MatchmakerEngine {
     roomId: string,
     initiatorSocketId: string,
     reason: 'you_left' | 'reported' | 'disconnected',
+    notifyInitiator = true,
   ): void {
     const room = this.rooms.get(roomId);
     if (!room) return;
@@ -789,23 +866,27 @@ export class MatchmakerEngine {
     this.rooms.delete(roomId);
 
     if (sessionA) {
-      const msgReason =
-        sessionA.socketId === initiatorSocketId
+      const isInitiator = sessionA.socketId === initiatorSocketId;
+      if (notifyInitiator || !isInitiator) {
+        const msgReason = isInitiator
           ? reason
           : reason === 'disconnected'
             ? 'disconnected'
             : 'partner_left';
-      this.io.to(sessionA.socketId).emit('chat:ended', { reason: msgReason });
+        this.io.to(sessionA.socketId).emit('chat:ended', { reason: msgReason });
+      }
       this.notifyFriendsOfPresence(sessionA.anonId);
     }
     if (sessionB) {
-      const msgReason =
-        sessionB.socketId === initiatorSocketId
+      const isInitiator = sessionB.socketId === initiatorSocketId;
+      if (notifyInitiator || !isInitiator) {
+        const msgReason = isInitiator
           ? reason
           : reason === 'disconnected'
             ? 'disconnected'
             : 'partner_left';
-      this.io.to(sessionB.socketId).emit('chat:ended', { reason: msgReason });
+        this.io.to(sessionB.socketId).emit('chat:ended', { reason: msgReason });
+      }
       this.notifyFriendsOfPresence(sessionB.anonId);
     }
   }

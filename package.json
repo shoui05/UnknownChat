@@ -7,6 +7,7 @@
     "dev": "concurrently -n API,WEB -c cyan,emerald \"tsx watch server/index.ts\" \"vite\"",
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist-server/server/index.js",
+    "test": "tsx --test server/moderation.test.ts server/matchmaker.test.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
   },
   "keywords": [],
