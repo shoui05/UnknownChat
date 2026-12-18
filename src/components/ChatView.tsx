@@ -486,15 +486,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
     <main className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden sm:px-5 sm:py-3">
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-white/12 bg-slate-900/65 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border">
         {/* Top Chat Bar */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/55 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4 sm:py-2.5">
-          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/60 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:px-4 sm:py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={handleBackClick}
-              className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-xl border transition active:scale-95 ${
+              className={`flex h-10 shrink-0 items-center justify-center gap-1 rounded-xl border transition active:scale-95 ${
                 confirmLeave
-                  ? 'border-amber-400/60 bg-amber-500/20 px-2.5 text-amber-200'
-                  : 'w-9 border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
+                  ? 'border-amber-400/60 bg-amber-500/20 px-3 text-amber-200'
+                  : 'w-10 border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
               }`}
               title={confirmLeave ? copy.backConfirmHint : copy.backHome}
             >
@@ -504,16 +504,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
             </button>
 
-            <BrandLogo className="h-7 w-7 shrink-0 drop-shadow-[0_2px_8px_rgba(16,185,129,0.3)] sm:h-8 sm:w-8" />
+            {/* Brand mark as the stranger's avatar with a live status dot */}
+            <div className="relative h-9 w-9 shrink-0">
+              <BrandLogo className="h-full w-full rounded-2xl drop-shadow-[0_4px_14px_rgba(16,185,129,0.3)]" />
+              <span
+                className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 ${
+                  phase === 'connected' ? 'bg-emerald-400' : 'bg-slate-500'
+                }`}
+              />
+            </div>
 
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    phase === 'connected' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
-                  }`}
-                />
-                <span className="truncate text-base font-bold text-white">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-base font-bold tracking-tight text-white">
                   {matchInfo?.isFriendMatch
                     ? copy.connectedFriendBanner
                     : copy.connectedBanner}
@@ -526,17 +529,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 )}
               </div>
 
-              <div className="mt-0.5 flex items-center gap-1.5 overflow-hidden text-xs text-slate-400">
+              <div className="mt-1 flex items-center gap-1.5 overflow-hidden text-xs text-slate-400">
                 <span
-                  className="inline-flex shrink-0 items-center gap-1 font-medium text-emerald-300/90"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300"
                   title={`${stats.onlineUsers} ${copy.onlineNow}`}
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="font-mono-code">{stats.onlineUsers}</span> {copy.onlineNow}
+                  <span className="font-mono-code">{stats.onlineUsers}</span>
+                  <span>{copy.onlineNow}</span>
                 </span>
                 {matchInfo && matchInfo.sharedInterests.length > 0 && (
                   <>
-                    <span className="text-slate-600">•</span>
                     <span className="shrink-0">{copy.sharedWithYou}</span>
                     {matchInfo.sharedInterests.slice(0, 2).map((tag) => (
                       <span
@@ -553,7 +556,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
 
           {/* Right Action Controls */}
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {/* Friend Unlock */}
             {phase === 'connected' && !matchInfo?.isFriendMatch && (
               <div>
@@ -606,11 +609,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenReport}
-                className="flex h-9 items-center gap-1.5 rounded-xl border border-rose-500/25 bg-rose-500/10 px-2.5 text-sm font-semibold text-rose-300 transition hover:bg-rose-500/20 active:scale-95"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 active:scale-95"
                 title={copy.reportBtn}
               >
                 <ShieldAlert className="h-4 w-4" />
-                <span className="hidden lg:inline">{copy.reportBtn}</span>
               </button>
             )}
 
@@ -619,10 +621,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={handleNextClick}
-                className={`flex h-9 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition active:scale-95 ${
+                className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition active:scale-95 ${
                   confirmNext
                     ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                    : 'border-white/15 bg-white/[0.08] text-white hover:bg-white/[0.15]'
+                    : 'border-white/15 bg-white/[0.09] text-white hover:bg-white/[0.15]'
                 }`}
                 title={copy.nextTooltip}
               >
