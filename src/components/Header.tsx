@@ -1,14 +1,5 @@
 import React, { useState } from 'react';
-import {
-  Eye,
-  EyeOff,
-  Flame,
-  Palette,
-  ShieldCheck,
-  Users,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Palette, ShieldCheck, Users, Volume2, VolumeX } from 'lucide-react';
 import type {
   FriendEntry,
   FriendPresenceMap,
@@ -17,6 +8,7 @@ import type {
   UiLanguage,
 } from '../../shared/types';
 import { THEME_CONFIG, getCopy } from '../lib/i18n';
+import { BrandLogo } from './BrandLogo';
 
 interface HeaderProps {
   stats: LiveStats;
@@ -27,8 +19,6 @@ interface HeaderProps {
   onChangeTheme: (theme: ThemeId) => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
-  privacyBlur: boolean;
-  onTogglePrivacyBlur: () => void;
   friends: FriendEntry[];
   presence: FriendPresenceMap;
   onOpenFriends: () => void;
@@ -45,8 +35,6 @@ export const Header: React.FC<HeaderProps> = ({
   onChangeTheme,
   soundEnabled,
   onToggleSound,
-  privacyBlur,
-  onTogglePrivacyBlur,
   friends,
   presence,
   onOpenFriends,
@@ -55,7 +43,6 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const copy = getCopy(uiLang);
-  const themeStyle = THEME_CONFIG[theme];
 
   const onlineFriendsCount = friends.filter(
     (f) => presence[f.anonId] === 'online' || presence[f.anonId] === 'in_chat',
@@ -70,10 +57,10 @@ export const Header: React.FC<HeaderProps> = ({
           className="group flex min-w-0 items-center gap-2 text-left focus:outline-none sm:gap-2.5"
           title="UnknownChat BD"
         >
-          <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/[0.06] shadow-inner transition group-hover:scale-105 group-hover:rotate-3 sm:h-10 sm:w-10">
-            <Flame className={`h-5 w-5 ${themeStyle.accentText}`} />
+          <div className="relative h-9 w-9 shrink-0 transition group-hover:scale-105 sm:h-10 sm:w-10">
+            <BrandLogo className="h-full w-full drop-shadow-[0_4px_12px_rgba(16,185,129,0.35)]" />
             <span
-              className={`absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-slate-950 ${
+              className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 ${
                 connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
               }`}
             />
@@ -165,22 +152,6 @@ export const Header: React.FC<HeaderProps> = ({
             title={soundEnabled ? 'Mute sounds' : 'Enable sounds'}
           >
             {soundEnabled ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5 text-slate-500" />}
-          </button>
-
-          {/* Privacy Blur Shield */}
-          <button
-            onClick={onTogglePrivacyBlur}
-            className={`flex h-9 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition active:scale-95 sm:px-2.5 sm:text-sm ${
-              privacyBlur
-                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                : 'border-white/10 bg-white/[0.04] text-slate-300 hover:border-white/20 hover:bg-white/[0.08]'
-            }`}
-            title={privacyBlur ? copy.privacyShieldOn : copy.privacyShieldOff}
-          >
-            {privacyBlur ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            <span className="hidden md:inline">
-              {privacyBlur ? copy.blurredLabel : copy.shieldLabel}
-            </span>
           </button>
 
           {/* Safety Rules */}

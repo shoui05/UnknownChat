@@ -23,6 +23,7 @@ import {
   type UiLanguage,
 } from '../../shared/types';
 import { MOODS, THEME_CONFIG, getCopy } from '../lib/i18n';
+import { BrandLogo } from './BrandLogo';
 
 interface LandingViewProps {
   step: 'welcome' | 'setup';
@@ -124,6 +125,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
     return (
       <main className="flex w-full flex-1 flex-col px-4 py-5 sm:px-6">
         <div className="m-auto flex w-full max-w-3xl flex-col items-center text-center">
+          <BrandLogo className="animate-float-soft mb-4 h-16 w-16 drop-shadow-[0_10px_30px_rgba(16,185,129,0.35)] sm:h-20 sm:w-20" />
+
           <div className="animate-fade-up inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-4 py-2 text-xs font-medium text-slate-300 backdrop-blur-md sm:text-sm">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>{copy.tagline}</span>

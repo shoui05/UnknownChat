@@ -63,7 +63,6 @@ export function App() {
     soundEngine.enabled = val;
     return val;
   });
-  const [privacyBlur, setPrivacyBlur] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState<boolean>(() => loadAgeConfirmed());
 
   const [prefs, setPrefs] = useState<MatchPreferences>(() => loadPreferences());
@@ -109,18 +108,6 @@ export function App() {
   const blockedRef = useRef(blockedIds);
   friendsRef.current = friends;
   blockedRef.current = blockedIds;
-
-  // Alt+B Privacy Shield Shortcut
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && (e.key === 'b' || e.key === 'B')) {
-        e.preventDefault();
-        setPrivacyBlur((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   // Track the visual viewport so the composer stays glued to the mobile keyboard
   useEffect(() => {
@@ -474,8 +461,6 @@ export function App() {
             onChangeTheme={handleChangeTheme}
             soundEnabled={soundEnabled}
             onToggleSound={handleToggleSound}
-            privacyBlur={privacyBlur}
-            onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
             friends={friends}
             presence={presence}
             onOpenFriends={() => setFriendsOpen(true)}
@@ -525,8 +510,6 @@ export function App() {
             endedReason={endedReason}
             errorBanner={errorBanner}
             unlockState={unlockState}
-            privacyBlur={privacyBlur}
-            onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
             uiLang={uiLang}
             theme={theme}
             onCancelSearch={handleCancelSearch}

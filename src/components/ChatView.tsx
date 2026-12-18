@@ -6,8 +6,6 @@ import {
   CheckCheck,
   CornerUpLeft,
   Dices,
-  Eye,
-  EyeOff,
   Flame,
   HelpCircle,
   Loader2,
@@ -45,8 +43,6 @@ interface ChatViewProps {
   endedReason: 'partner_left' | 'you_left' | 'reported' | 'disconnected' | null;
   errorBanner: string | null;
   unlockState: FriendUnlockState;
-  privacyBlur: boolean;
-  onTogglePrivacyBlur: () => void;
   uiLang: UiLanguage;
   theme: ThemeId;
   onCancelSearch: () => void;
@@ -76,8 +72,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   endedReason,
   errorBanner,
   unlockState,
-  privacyBlur,
-  onTogglePrivacyBlur,
   uiLang,
   theme,
   onCancelSearch,
@@ -252,7 +246,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   const handleSwipeStart = (msg: WireMessage, e: React.TouchEvent) => {
-    if (phase !== 'connected' || privacyBlur || msg.card) return;
+    if (phase !== 'connected' || msg.card) return;
     const touch = e.touches[0];
     if (!touch) return;
     swipeRef.current = {
@@ -563,22 +557,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            {/* Privacy Blur Shield */}
-            {phase === 'connected' && (
-              <button
-                type="button"
-                onClick={onTogglePrivacyBlur}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition active:scale-95 ${
-                  privacyBlur
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                    : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
-                }`}
-                title={privacyBlur ? copy.privacyShieldOn : copy.privacyShieldOff}
-              >
-                {privacyBlur ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            )}
-
             {/* Report */}
             {phase === 'connected' && (
               <button
@@ -623,9 +601,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           ref={messagesContainerRef}
           onClick={() => setActiveActionMsgId(null)}
-          className={`no-scrollbar relative min-h-0 flex-1 overscroll-contain overflow-y-auto px-3 py-3.5 sm:px-5 sm:py-4 ${
-            privacyBlur ? 'select-none blur-md transition duration-200' : 'transition duration-200'
-          }`}
+          className="no-scrollbar relative min-h-0 flex-1 overscroll-contain overflow-y-auto px-3 py-3.5 sm:px-5 sm:py-4"
         >
           {/* Icebreaker welcome hint */}
           {matchInfo && messages.length === 0 && (
