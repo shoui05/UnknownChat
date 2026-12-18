@@ -62,7 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   ).length;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-slate-950/65 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-white/[0.07] bg-slate-950/65 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-1 px-2 py-2 sm:gap-2 sm:px-5 sm:py-2.5">
         {/* Brand */}
         <button
@@ -108,7 +108,6 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Controls */}
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-          {/* Language Switch */}
           <button
             onClick={onToggleUiLang}
             className="flex h-9 items-center rounded-lg border border-white/10 bg-white/[0.04] px-2 text-xs font-semibold text-slate-200 transition hover:border-white/20 hover:bg-white/[0.08] active:scale-95 sm:px-2.5 sm:text-sm"

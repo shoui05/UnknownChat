@@ -464,23 +464,25 @@ export function App() {
       </div>
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-        <Header
-          stats={stats}
-          connected={connected}
-          uiLang={uiLang}
-          onToggleUiLang={handleToggleUiLang}
-          theme={theme}
-          onChangeTheme={handleChangeTheme}
-          soundEnabled={soundEnabled}
-          onToggleSound={handleToggleSound}
-          privacyBlur={privacyBlur}
-          onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
-          friends={friends}
-          presence={presence}
-          onOpenFriends={() => setFriendsOpen(true)}
-          onOpenGuidelines={() => setGuidelinesOpen(true)}
-          onGoHome={handleGoHome}
-        />
+        {(view === 'landing' || chatPhase === 'searching') && (
+          <Header
+            stats={stats}
+            connected={connected}
+            uiLang={uiLang}
+            onToggleUiLang={handleToggleUiLang}
+            theme={theme}
+            onChangeTheme={handleChangeTheme}
+            soundEnabled={soundEnabled}
+            onToggleSound={handleToggleSound}
+            privacyBlur={privacyBlur}
+            onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
+            friends={friends}
+            presence={presence}
+            onOpenFriends={() => setFriendsOpen(true)}
+            onOpenGuidelines={() => setGuidelinesOpen(true)}
+            onGoHome={handleGoHome}
+          />
+        )}
 
         {siteConfig.announcement && (
           <div className="animate-fade-in shrink-0 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-center text-sm font-medium text-amber-200">
@@ -524,6 +526,7 @@ export function App() {
             errorBanner={errorBanner}
             unlockState={unlockState}
             privacyBlur={privacyBlur}
+            onTogglePrivacyBlur={() => setPrivacyBlur((v) => !v)}
             uiLang={uiLang}
             theme={theme}
             onCancelSearch={handleCancelSearch}
