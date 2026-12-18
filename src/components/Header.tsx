@@ -80,7 +80,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1 sm:gap-1.5">
-              <span className="truncate text-[15px] font-extrabold tracking-tight text-white sm:text-lg">
+              <span className="truncate text-base font-extrabold tracking-tight text-white sm:text-lg">
                 UnknownChat
               </span>
               <span className="hidden rounded-md border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-0.5 font-mono-code text-[10px] font-semibold uppercase tracking-wider text-emerald-300 sm:inline-block sm:text-[11px]">

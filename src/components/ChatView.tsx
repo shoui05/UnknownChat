@@ -853,7 +853,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           setActiveActionMsgId(null);
                           inputRef.current?.focus();
                         }}
-                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-sm font-semibold text-slate-200 hover:bg-white/10"
                       >
                         <CornerUpLeft className="h-4 w-4" />
                         <span>{copy.replyBtn}</span>

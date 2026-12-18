@@ -133,37 +133,37 @@ export const LandingView: React.FC<LandingViewProps> = ({
             </span>
           </div>
 
-          <h1 className="animate-fade-up anim-delay-1 mt-5 text-4xl font-extrabold tracking-tight text-white sm:text-5xl md:text-6xl sm:leading-[1.1]">
+          <h1 className="animate-fade-up anim-delay-1 mt-4 text-3xl font-extrabold tracking-tight text-white sm:text-4xl md:text-5xl">
             {copy.heroTitle}
           </h1>
 
-          <p className="animate-fade-up anim-delay-2 mt-4 max-w-xl text-base leading-relaxed text-slate-300/90 sm:text-lg">
+          <p className="animate-fade-up anim-delay-2 mt-3 max-w-lg text-sm leading-relaxed text-slate-300/90 sm:text-base">
             {copy.heroSub}
           </p>
 
           {/* Primary CTA immediately above the fold */}
-          <div className="animate-fade-up anim-delay-3 mt-7 flex w-full max-w-xs flex-col items-center gap-3 sm:max-w-sm">
+          <div className="animate-fade-up anim-delay-3 mt-6 flex w-full max-w-[280px] flex-col items-center gap-3 sm:max-w-xs">
             <button
               type="button"
               onClick={() => onChangeStep('setup')}
-              className={`group relative flex min-h-[56px] w-full items-center justify-center gap-2.5 overflow-hidden rounded-2xl bg-gradient-to-r px-6 py-4 text-base font-extrabold shadow-xl transition hover:brightness-110 active:scale-[0.98] sm:text-lg ${themeStyle.accentBtn}`}
+              className={`group relative flex min-h-[52px] w-full items-center justify-center gap-2 overflow-hidden rounded-2xl bg-gradient-to-r px-6 py-3.5 text-base font-extrabold shadow-xl transition hover:brightness-110 active:scale-[0.98] ${themeStyle.accentBtn}`}
             >
               <span className="animate-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/25 blur-md" />
               <span className="relative">{copy.startChatting}</span>
-              <ArrowRight className="relative h-5 w-5 transition-transform group-hover:translate-x-1" />
+              <ArrowRight className="relative h-4 w-4 transition-transform group-hover:translate-x-1" />
             </button>
           </div>
 
           {/* Compact inline trust pills */}
-          <div className="animate-fade-up anim-delay-4 mt-6 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
+          <div className="animate-fade-up anim-delay-4 mt-5 flex flex-wrap items-center justify-center gap-2 sm:gap-2.5">
             {copy.trustPills.map((label, idx) => {
               const Icon = idx === 0 ? Sparkles : idx === 1 ? Lock : ShieldCheck;
               return (
                 <div
                   key={label}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3.5 py-2 text-xs font-medium text-slate-300 sm:text-sm"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-slate-300"
                 >
-                  <Icon className={`h-4 w-4 ${themeStyle.accentText}`} />
+                  <Icon className={`h-3.5 w-3.5 ${themeStyle.accentText}`} />
                   <span>{label}</span>
                 </div>
               );
@@ -171,27 +171,25 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
 
           {/* How it works */}
-          <div className="animate-fade-up anim-delay-5 mt-8 w-full">
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400 sm:text-sm">
+          <div className="animate-fade-up anim-delay-5 mt-7 w-full">
+            <p className="text-xs font-bold uppercase tracking-[0.16em] text-slate-400">
               {copy.howItWorksTitle}
             </p>
-            <div className="mt-3 grid grid-cols-1 gap-2.5 text-left sm:grid-cols-3 sm:gap-3">
+            <div className="mt-2.5 grid grid-cols-1 gap-2 text-left sm:grid-cols-3 sm:gap-2.5">
               {steps.map((s, idx) => (
                 <div
                   key={s.title}
-                  className={`animate-fade-up anim-delay-${idx + 3} flex items-start gap-3 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3.5 transition hover:border-white/20 hover:bg-white/[0.06]`}
+                  className={`animate-fade-up anim-delay-${idx + 3} flex items-start gap-2.5 rounded-2xl border border-white/[0.08] bg-white/[0.03] p-3 transition hover:border-white/20 hover:bg-white/[0.06]`}
                 >
-                  <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05]">
+                  <span className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05]">
                     <s.icon className={`h-4 w-4 ${s.color}`} />
                     <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-slate-800 font-mono-code text-[10px] font-bold text-slate-200">
                       {idx + 1}
                     </span>
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-sm font-bold text-white sm:text-base">
-                      {s.title}
-                    </span>
-                    <span className="mt-0.5 block text-xs leading-relaxed text-slate-400 sm:text-sm">
+                    <span className="block text-sm font-bold text-white">{s.title}</span>
+                    <span className="mt-0.5 block text-xs leading-snug text-slate-400">
                       {s.desc}
                     </span>
                   </span>
@@ -244,7 +242,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => onChangePrefs({ ...prefs, languagePref: opt.id })}
-                  className={`min-h-[40px] rounded-xl border px-2 py-2 text-center text-xs font-semibold transition ${
+                  className={`min-h-[42px] rounded-xl border px-2 py-2 text-center text-sm font-semibold transition ${
                     selected
                       ? `${themeStyle.accentSoft}`
                       : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:bg-white/[0.06]'
@@ -270,7 +268,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   key={m.id}
                   type="button"
                   onClick={() => onChangePrefs({ ...prefs, mood: m.id })}
-                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-semibold transition ${
                     selected
                       ? `${themeStyle.accentSoft}`
                       : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:bg-white/[0.06]'
@@ -332,7 +330,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       key={tag}
                       type="button"
                       onClick={() => toggleInterest(tag)}
-                      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                      className={`rounded-full border px-3 py-1.5 text-sm font-medium transition ${
                         active
                           ? `${themeStyle.accentSoft}`
                           : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:text-white'
@@ -369,11 +367,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     onChange={(e) => setCustomTag(e.target.value)}
                     placeholder={copy.addCustomTag}
                     maxLength={22}
-                    className={`flex-1 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-1.5 text-xs text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 ${themeStyle.ring}`}
+                    className={`flex min-h-[42px] flex-1 rounded-xl border border-white/10 bg-slate-950/60 px-3 py-2 text-base text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 ${themeStyle.ring}`}
                   />
                   <button
                     type="submit"
-                    className="flex items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] px-3 text-xs font-semibold text-slate-200 transition hover:bg-white/[0.12]"
+                    className="flex min-h-[42px] items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] px-3.5 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.12]"
                   >
                     <Plus className="h-3.5 w-3.5" />
                   </button>
@@ -433,7 +431,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         <button
           type="button"
           onClick={handleFindStranger}
-          className={`mt-4 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r px-5 py-3.5 text-base font-extrabold shadow-lg transition active:scale-[0.98] ${themeStyle.accentBtn}`}
+          className={`mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r px-5 py-3 text-base font-extrabold shadow-lg transition active:scale-[0.98] ${themeStyle.accentBtn}`}
         >
           <span>{copy.findStranger}</span>
           <ArrowRight className="h-5 w-5" />
