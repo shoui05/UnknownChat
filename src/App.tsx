@@ -572,9 +572,9 @@ export function App() {
           : undefined
       }
     >
-      {/* Subtle Ambient Background Orbs + dotted grid */}
+      {/* Ambient background: UnknownChat signature signal field + aurora orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="bg-dot-grid absolute inset-0 opacity-70" />
+        <div className="bg-signal-field absolute inset-0" />
         <div
           className={`animate-aurora absolute -left-32 -top-32 h-96 w-96 rounded-full blur-[120px] ${themeStyle.orbA}`}
         />

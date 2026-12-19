@@ -1,17 +1,14 @@
 import React, { useId } from 'react';
 
-interface BrandLogoProps {
-  className?: string;
-}
-
 /**
- * UnknownChat brand mark: a speech bubble with a question mark (unknown stranger)
- * on a rounded emerald-to-cyan badge. Self-contained SVG, crisp at any size.
+ * UnknownChat original brand mark - abstract geometric constellation pattern
+ * Self-contained SVG with distinctive spark-arrangement design, crisp at any size.
+ * Avoids common speech bubble / question mark motifs for brand uniqueness.
  */
-export const BrandLogo: React.FC<BrandLogoProps> = ({ className }) => {
+export const BrandLogo: React.FC<{ className?: string }> = ({ className }) => {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const gradId = `uc-logo-grad-${uid}`;
-  const shineId = `uc-logo-shine-${uid}`;
+  const centerId = `uc-logo-center-${uid}`;
 
   return (
     <svg
@@ -23,40 +20,37 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({ className }) => {
     >
       <defs>
         <linearGradient id={gradId} x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#34d399" />
-          <stop offset="0.55" stopColor="#10b981" />
-          <stop offset="1" stopColor="#0891b2" />
+          <stop stopColor="#10b981" />
+          <stop offset="0.45" stopColor="#059669" />
+          <stop offset="0.9" stopColor="#047857" />
         </linearGradient>
-        <linearGradient id={shineId} x1="24" y1="2" x2="24" y2="26" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#ffffff" stopOpacity="0.35" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
-        </linearGradient>
+        <radialGradient id={centerId} cx="24" cy="24" r="50%" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#10b981" />
+          <stop offset="1" stopColor="#059669" />
+        </radialGradient>
       </defs>
 
-      <rect x="2" y="2" width="44" height="44" rx="13" fill={`url(#${gradId})`} />
-      <rect x="2" y="2" width="44" height="44" rx="13" fill={`url(#${shineId})`} />
+      {/* Abstract constellation: 5 glowing points in asymmetric arrangement */}
+      {/* Top-left glow */}
+      <circle cx="8" cy="10" r="2.5" fill="none" stroke="#10b981" strokeWidth="2" opacity="0.9" />
+      <circle cx="12" cy="14" r="2" fill="none" stroke="#10b981" strokeWidth="2" opacity="0.7" />
+      {/* Center-left accent */}
+      <circle cx="18" cy="24" r="2" fill="none" stroke="#10b981" strokeWidth="2" opacity="0.8" />
+      {/* Center-right accent */}
+      <circle cx="30" cy="24" r="2" fill="none" stroke="#10b981" strokeWidth="2" opacity="0.8" />
+      {/* Bottom-right glow */}
+      <circle cx="40" cy="38" r="2.5" fill="none" stroke="#10b981" strokeWidth="2" opacity="0.9" />
+      <circle cx="44" cy="42" r="2" fill="none" stroke="#10b981" strokeWidth="2" opacity="0.7" />
 
-      {/* Chat bubble + tail */}
-      <path
-        d="M15.2 31 12.4 36.6c-.25.5.22 1.02.75.88l6.2-1.86Z"
-        fill="#ffffff"
-        fillOpacity="0.96"
-      />
-      <rect x="9" y="11.5" width="30" height="20.5" rx="8.5" fill="#ffffff" fillOpacity="0.96" />
+      {/* Connecting energy lines - subtle network feel */}
+      <line x1="8" y1="10" x2="12" y2="14" stroke="#10b981" strokeWidth="1" opacity="0.5" />
+      <line x1="12" y1="14" x2="18" y2="24" stroke="#10b981" strokeWidth="1" opacity="0.5" />
+      <line x1="18" y1="24" x2="30" y2="24" stroke="#10b981" strokeWidth="1" opacity="0.5" />
+      <line x1="30" y1="24" x2="40" y2="38" stroke="#10b981" strokeWidth="1" opacity="0.5" />
+      <line x1="40" y1="38" x2="44" y2="42" stroke="#10b981" strokeWidth="1" opacity="0.5" />
 
-      {/* Question mark */}
-      <path
-        d="M20.7 18.9c0-2.15 1.32-3.65 3.35-3.65 1.96 0 3.32 1.32 3.32 3.12 0 1.4-.76 2.25-1.95 2.95-.95.56-1.4 1.04-1.4 1.94v.54"
-        fill="none"
-        stroke="#0f766e"
-        strokeWidth="2.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="24.2" cy="26.9" r="1.55" fill="#0f766e" />
-
-      {/* Spark */}
-      <circle cx="37.2" cy="10.8" r="1.6" fill="#ffffff" fillOpacity="0.55" />
+      {/* Central pulse circle - the 'unknown' core */}
+      <circle cx="24" cy="24" r="6" fill={`url(#${centerId})`} opacity="0.3" />
     </svg>
   );
 };

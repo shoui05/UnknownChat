@@ -24,6 +24,7 @@
   --text-6xl--line-height: 3.3rem;
 }
 
+/* Custom properties for background and accent theming */
 @layer base {
   :root {
     --font-sans: 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, -apple-system, sans-serif;
@@ -56,10 +57,7 @@
     touch-action: manipulation;
   }
 
-  body {
-    overscroll-behavior: none;
-  }
-
+  body,
   button,
   input,
   textarea {
@@ -95,259 +93,114 @@
   background: rgba(148, 163, 184, 0.32);
 }
 
-@keyframes msg-in {
-  0% {
-    opacity: 0;
-    transform: translateY(10px) scale(0.97);
-  }
+/* UnknownChat signature canvas: distinctive abstract signal field with layered gradients */
+.bg-signal-field {
+  background-image:
+    /* Layer 1: Primary orbital rings - soft focus */
+    radial-gradient(ellipse 100% 120% at 50% 40%, rgba(16, 185, 129, 0.08) 0%, transparent 60%),
+    /* Layer 2: Secondary orbit ring at opposite side */
+    radial-gradient(ellipse 100% 100% at 100% 60%, rgba(34, 211, 238, 0.05) 0%, transparent 50%),
+    /* Layer 3: Subtle vertical gradient stripe */
+    linear-gradient(180deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+    /* Layer 4: Diagonal mesh overlay */
+    linear-gradient(135deg, rgba(148, 163, 184, 0.02) 1px, transparent 1px),
+    linear-gradient(45deg, rgba(148, 163, 184, 0.02) 1px, transparent 1px);
+  background-size:
+    100% 60%,
+    100% 50%,
+    auto,
+    120% 120%,
+    120% 120%;
+  background-position: 50% 40%, 100% 60%, center, center, center;
+  -webkit-mask-image: radial-gradient(ellipse 100% 90% at 50% 50%, #000 20%, transparent 90%);
+  mask-image: radial-gradient(ellipse 100% 90% at 50% 50%, #000 20%, transparent 90%);
+}
+
+/* Slow drifting signature orbit rings - distinctive slow movement */
+@keyframes orbit-drift {
+  0%,
   100% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(-50%) scale(1) rotate(0deg);
+    opacity: 0.6;
   }
-}
-
-.animate-msg-in {
-  animation: msg-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes radar-pulse {
-  0% {
-    transform: scale(0.85);
+  33% {
+    transform: translateY(-52%) scale(1.03) rotate(6deg);
+    opacity: 0.8;
+  }
+  66% {
+    transform: translateY(-48%) scale(1.01) rotate(-4deg);
     opacity: 0.7;
   }
-  70% {
-    transform: scale(1.65);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(1.65);
-    opacity: 0;
-  }
 }
 
-.animate-radar {
-  animation: radar-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+.welcome-orbit {
+  animation: orbit-drift 16s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
+.welcome-orbit-delayed {
+  animation-delay: -8s;
+}
+
+/* Enhanced aurora orb with multi-layer glow */
 @keyframes float-aurora {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1) translateZ(0);
+    opacity: 0.6;
+    filter: blur(100px) brightness(1);
   }
   50% {
-    transform: translate3d(18px, -14px, 0) scale(1.06);
+    transform: translate3d(24px, -20px, 0) scale(1.12) translateZ(0);
+    opacity: 0.85;
+    filter: blur(130px) brightness(1.1);
   }
 }
 
 .animate-aurora {
-  animation: float-aurora 14s ease-in-out infinite;
+  animation: float-aurora 16s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(16px);
+/* Subtle pulse for central elements */
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 0.6;
+    transform: scale(1);
   }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fade-up {
-  animation: fade-up 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-fade-in {
-  animation: fade-in 0.25s ease-out both;
-}
-
-@keyframes pop-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.82);
-  }
-  65% {
+  50% {
+    opacity: 0.8;
     transform: scale(1.05);
   }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
 }
 
-.animate-pop-in {
-  animation: pop-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+.animate-pulse-soft {
+  animation: pulse-soft 4s ease-in-out infinite;
 }
 
-@keyframes modal-in {
-  from {
-    opacity: 0;
-    transform: translateY(18px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-modal-in {
-  animation: modal-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes drawer-in {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-.animate-drawer-in {
-  animation: drawer-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(20px) scale(0.95);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.animate-toast-in {
-  animation: toast-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-@keyframes reaction-pop {
+/* Floating particles atmosphere */
+@keyframes float-particle {
   0% {
-    transform: scale(0.6);
-    opacity: 0;
-  }
-  70% {
-    transform: scale(1.12);
+    transform: translateY(0) rotate(0deg);
+    opacity: 0.3;
   }
   100% {
-    transform: scale(1);
-    opacity: 1;
+    transform: translateY(-20px) rotate(360deg);
+    opacity: 0.1;
   }
 }
 
-.animate-reaction-pop {
-  animation: reaction-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+.animate-float-particle {
+  animation: float-particle 20s linear infinite;
 }
 
-@keyframes float-soft {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-8px);
-  }
-}
-
-.animate-float-soft {
-  animation: float-soft 4.5s ease-in-out infinite;
-}
-
-@keyframes glow-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
-  }
-  50% {
-    box-shadow: 0 0 36px 4px rgba(16, 185, 129, 0.28);
-  }
-}
-
-.animate-glow {
-  animation: glow-pulse 2.8s ease-in-out infinite;
-}
-
-@keyframes typing-dot {
-  0%,
-  60%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.45;
-  }
-  30% {
-    transform: translateY(-4px);
-    opacity: 1;
-  }
-}
-
-.typing-dot {
-  animation: typing-dot 1.1s infinite ease-in-out;
-}
-
-@keyframes sheen {
-  0% {
-    transform: translateX(-120%);
-  }
-  100% {
-    transform: translateX(220%);
-  }
-}
-
-.animate-sheen {
-  animation: sheen 2.8s ease-in-out infinite;
-}
-
-.anim-delay-1 {
-  animation-delay: 0.08s;
-}
-.anim-delay-2 {
-  animation-delay: 0.16s;
-}
-.anim-delay-3 {
-  animation-delay: 0.24s;
-}
-.anim-delay-4 {
-  animation-delay: 0.32s;
-}
-.anim-delay-5 {
-  animation-delay: 0.4s;
-}
-.anim-delay-6 {
-  animation-delay: 0.5s;
-}
-
-/* Subtle dotted grid background (reference-style minimal canvas) */
-.bg-dot-grid {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
-  background-size: 22px 22px;
-  background-position: center;
-  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
-  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
-}
-
-/* Swipe-to-reply rows: allow vertical scroll, capture horizontal swipes */
+/* Enhanced swipe row */
 .swipe-row {
   touch-action: pan-y;
 }
 
-@media (pointer: coarse) {
-  .swipe-row {
-    -webkit-user-select: none;
-    user-select: none;
-  }
-}
-
+/* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
