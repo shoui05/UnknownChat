@@ -3,12 +3,16 @@ import {
   AlertTriangle,
   Check,
   CheckCheck,
+  Clock,
   CornerUpLeft,
   Dices,
+  Download,
   Flame,
   HelpCircle,
+  Home,
   Loader2,
   LogOut,
+  MessageCircle,
   RefreshCw,
   Send,
   ShieldAlert,
@@ -16,13 +20,16 @@ import {
   SlidersHorizontal,
   Sparkles,
   UserPlus,
+  WifiOff,
   X,
 } from 'lucide-react';
 import {
   REACTION_EMOJIS,
+  type FeatureToggles,
   type FriendUnlockState,
   type LiveStats,
   type MatchFoundPayload,
+  type TalkAgainStatus,
   type ThemeId,
   type UiLanguage,
   type WireMessage,
@@ -59,6 +66,15 @@ interface ChatViewProps {
   onFindNew: () => void;
   onOpenReport: () => void;
   onGoHome: () => void;
+  features: FeatureToggles;
+  talkAgainStatus: TalkAgainStatus;
+  talkAgainInvited: boolean;
+  talkAgainExpiresAt: number | null;
+  onTalkAgain: () => void;
+  onRequestLeave: () => void;
+  leaveConfirmOpen: boolean;
+  onLeaveConfirm: () => void;
+  onLeaveStay: () => void;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -88,6 +104,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onFindNew,
   onOpenReport,
   onGoHome,
+  features,
+  talkAgainStatus,
+  talkAgainInvited,
+  talkAgainExpiresAt,
+  onTalkAgain,
+  onRequestLeave,
+  leaveConfirmOpen,
+  onLeaveConfirm,
+  onLeaveStay,
 }) => {
   const [inputText, setInputText] = useState('');
   const [replyTo, setReplyTo] = useState<WireMessage | null>(null);
@@ -96,6 +121,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [waitSeconds, setWaitSeconds] = useState(0);
   const [swipeState, setSwipeState] = useState<{ id: string; offset: number } | null>(null);
   const [cardsOpen, setCardsOpen] = useState(false);
+  const [savedChat, setSavedChat] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -112,11 +139,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const typingActiveRef = useRef(false);
   const lastTypingSentRef = useRef(0);
   const nextConfirmTimerRef = useRef<number | null>(null);
-  const leaveConfirmTimerRef = useRef<number | null>(null);
-  const [confirmLeave, setConfirmLeave] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
 
   const copy = getCopy(uiLang);
   const themeStyle = THEME_CONFIG[theme];
+  const talkAgainSecondsLeft = talkAgainExpiresAt
+    ? Math.max(0, Math.ceil((talkAgainExpiresAt - nowTick) / 1000))
+    : 60;
 
   // Track waiting timer while searching
   useEffect(() => {
@@ -172,10 +201,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     if (phase === 'connected') {
       setConfirmNext(false);
-      setConfirmLeave(false);
       setReplyTo(null);
       setActiveActionMsgId(null);
       setCardsOpen(false);
+      setSavedChat(false);
       typingActiveRef.current = false;
       const hasMouse =
         typeof window.matchMedia === 'function' &&
@@ -215,8 +244,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [phase, unseenPartnerIds, onMarkSeen]);
 
   const handleNextClick = useCallback(() => {
-    if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
-    setConfirmLeave(false);
     if (!confirmNext) {
       setConfirmNext(true);
       if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
@@ -230,45 +257,60 @@ export const ChatView: React.FC<ChatViewProps> = ({
     onNextChat();
   }, [confirmNext, onNextChat]);
 
-  // Back button: ask for a second press while chatting so nobody leaves by mistake
-  const handleBackClick = useCallback(() => {
-    if (phase !== 'connected') {
-      onGoHome();
-      return;
-    }
-    if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
-    setConfirmNext(false);
-    if (!confirmLeave) {
-      setConfirmLeave(true);
-      if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
-      leaveConfirmTimerRef.current = window.setTimeout(() => {
-        setConfirmLeave(false);
-      }, 3000);
-      return;
-    }
-    if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
-    setConfirmLeave(false);
-    onGoHome();
-  }, [confirmLeave, onGoHome, phase]);
-
   // Clear confirm timers on unmount
   useEffect(() => {
     return () => {
       if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
-      if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
+      if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
     };
   }, []);
+
+  // Countdown ticker for the Talk Again window
+  useEffect(() => {
+    if (phase !== 'ended' || !talkAgainExpiresAt) return;
+    setNowTick(Date.now());
+    const timer = window.setInterval(() => setNowTick(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, [phase, talkAgainExpiresAt]);
 
   // Double-Esc shortcut for Next
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && phase === 'connected') {
-        handleNextClick();
+      if (e.key !== 'Escape' || phase !== 'connected') return;
+      if (leaveConfirmOpen) {
+        onLeaveStay();
+        return;
       }
+      handleNextClick();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [phase, handleNextClick]);
+  }, [phase, handleNextClick, leaveConfirmOpen, onLeaveStay]);
+
+  const handleSaveChat = () => {
+    if (messages.length === 0) return;
+    const lines = messages.map((m) => {
+      const who = m.fromPeerId === myPeerId ? copy.youLabel : copy.strangerLabel;
+      const time = new Date(m.timestamp).toLocaleString();
+      const body = m.card ? `[${m.card.title}]` : m.text;
+      return `[${time}] ${who}: ${body}`;
+    });
+    const blob = new Blob(
+      [`UnknownChat BD — ${new Date().toLocaleString()}\n\n${lines.join('\n')}\n`],
+      { type: 'text/plain;charset=utf-8' },
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `unknownchat-${Date.now()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setSavedChat(true);
+    if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
+    savedTimerRef.current = window.setTimeout(() => setSavedChat(false), 2600);
+  };
 
   // Swipe-to-reply gesture (touch devices)
   const SWIPE_START_PX = 12;
@@ -410,33 +452,35 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
     return (
       <main className="mx-auto flex w-full max-w-lg flex-1 flex-col items-center justify-center px-4 py-6">
-        <div className="animate-fade-up w-full rounded-3xl border border-white/12 bg-slate-900/75 p-6 text-center shadow-2xl backdrop-blur-2xl sm:p-8">
+        <div className="uc-panel animate-fade-up w-full p-6 text-center sm:p-8">
           <div className="relative mx-auto flex h-24 w-24 items-center justify-center">
-            <span className="animate-radar absolute inset-0 rounded-full border border-emerald-400/50" />
+            <span className="animate-radar absolute inset-0 rounded-full border border-mint-400/50" />
             <span
-              className="animate-radar absolute inset-0 rounded-full border border-cyan-400/40"
+              className="animate-radar absolute inset-0 rounded-full border border-iris-400/40"
               style={{ animationDelay: '0.8s' }}
             />
-            <div className="animate-float-soft relative flex h-16 w-16 items-center justify-center rounded-2xl border border-white/15 bg-white/[0.06]">
+            <div className="animate-float-soft relative flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05]">
               <Loader2 className={`h-8 w-8 animate-spin ${themeStyle.accentText}`} />
             </div>
           </div>
 
-          <h2 className="mt-5 text-xl font-bold text-white sm:text-2xl">{copy.searchingTitle}</h2>
+          <p className="uc-eyebrow mt-5">{copy.matchStatusSearching}</p>
+          <h2 className="uc-display mt-2 text-xl font-bold text-white sm:text-2xl">{copy.searchingTitle}</h2>
           <p className="mt-2 text-sm leading-relaxed text-slate-400 sm:text-base">
             {copy.searchingSub}
           </p>
 
-          <div className="mt-4 inline-flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-xs text-slate-300 sm:text-sm">
-            <span className="font-mono-code font-semibold text-white">
+          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-2 text-xs text-slate-300 sm:text-sm">
+            <span className="inline-flex items-center gap-1.5 font-mono-code font-semibold text-white">
+              <Clock className="h-3.5 w-3.5 text-mint-300" />
               {mins}:{secs}
             </span>
-            <span className="text-slate-600">•</span>
+            <span className="text-slate-600">·</span>
             <span>
-              <strong className="font-mono-code text-emerald-400">{stats.onlineUsers}</strong>{' '}
+              <strong className="font-mono-code text-mint-300">{stats.onlineUsers}</strong>{' '}
               {copy.onlineNow}
             </span>
-            <span className="text-slate-600">•</span>
+            <span className="text-slate-600">·</span>
             <span>
               <strong className="font-mono-code text-slate-200">{stats.waitingInQueue}</strong>{' '}
               {copy.inQueue}
@@ -451,7 +495,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           )}
 
           {queueQuietZone && (
-            <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-left text-sm text-amber-200">
+            <div className="mt-4 flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-left text-sm text-amber-200">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
               <span>{copy.searchingQuiet}</span>
             </div>
@@ -461,7 +505,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="button"
               onClick={onEditPrefs}
-              className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.05] px-3 py-2 text-sm font-semibold text-slate-200 transition hover:bg-white/[0.1] active:scale-[0.98]"
+              className="uc-btn uc-btn-ghost min-h-[46px] px-3 py-2 text-sm"
             >
               <SlidersHorizontal className="h-4 w-4" />
               <span>{copy.editPrefs}</span>
@@ -469,7 +513,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <button
               type="button"
               onClick={onCancelSearch}
-              className="min-h-[46px] rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-sm font-semibold text-slate-300 transition hover:bg-white/[0.08] hover:text-white active:scale-[0.98]"
+              className="uc-btn min-h-[46px] border-white/10 bg-transparent px-3 py-2 text-sm font-semibold text-slate-300 hover:bg-white/[0.06] hover:text-white"
             >
               {copy.cancelSearch}
             </button>
@@ -484,23 +528,23 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <main className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden sm:px-5 sm:py-3">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-white/12 bg-slate-900/65 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border-white/10 bg-[#080b14]/75 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border">
         {/* Top Chat Bar */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/60 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:px-4 sm:py-3">
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-[#06070e]/70 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:px-4 sm:py-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             {/* Brand mark as the stranger's avatar with a live status dot */}
             <div className="relative h-10 w-10 shrink-0">
-              <BrandLogo className="h-full w-full rounded-2xl drop-shadow-[0_4px_14px_rgba(16,185,129,0.3)]" />
+              <BrandLogo className="h-full w-full rounded-2xl drop-shadow-[0_6px_16px_rgba(52,227,176,0.28)]" />
               <span
-                className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 ${
-                  phase === 'connected' ? 'bg-emerald-400' : 'bg-slate-500'
+                className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#06070e] ${
+                  phase === 'connected' ? 'bg-mint-400' : 'bg-slate-500'
                 }`}
               />
             </div>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="truncate text-base font-bold tracking-tight text-white">
+                <span className="uc-display truncate text-[15px] font-bold tracking-tight text-white sm:text-base">
                   {matchInfo?.isFriendMatch
                     ? copy.connectedFriendBanner
                     : copy.connectedBanner}
@@ -515,20 +559,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
               <div className="mt-1 flex items-center gap-1.5 overflow-hidden text-xs text-slate-400">
                 <span
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-300"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-mint-400/20 bg-mint-400/10 px-2 py-0.5 text-[11px] font-semibold text-mint-300"
                   title={`${stats.onlineUsers} ${copy.onlineNow}`}
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-mint-400 animate-pulse" />
+                  <span>{phase === 'connected' ? copy.matchStatusConnected : copy.matchStatusEnded}</span>
+                  <span className="text-mint-200/40">·</span>
                   <span className="font-mono-code">{stats.onlineUsers}</span>
                   <span>{copy.onlineNow}</span>
                 </span>
                 {matchInfo && matchInfo.sharedInterests.length > 0 && (
                   <>
-                    <span className="shrink-0">{copy.sharedWithYou}</span>
+                    <span className="hidden shrink-0 sm:inline">{copy.sharedWithYou}</span>
                     {matchInfo.sharedInterests.slice(0, 2).map((tag) => (
                       <span
                         key={tag}
-                        className="truncate rounded bg-white/[0.08] px-1.5 py-0.5 font-medium text-slate-200"
+                        className="truncate rounded-md bg-white/[0.07] px-1.5 py-0.5 font-medium text-slate-200"
                       >
                         #{tag}
                       </span>
@@ -542,10 +588,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
           {/* Right Action Controls */}
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             {/* Friend Unlock */}
-            {phase === 'connected' && !matchInfo?.isFriendMatch && (
+            {phase === 'connected' && features.friendRequests && !matchInfo?.isFriendMatch && (
               <div>
                 {unlockState.becameFriends ? (
-                  <span className="inline-flex h-10 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-bold text-emerald-300">
+                  <span className="inline-flex h-10 items-center gap-1 rounded-xl border border-mint-400/35 bg-mint-400/15 px-2.5 text-xs font-bold text-mint-300">
                     <Check className="h-4 w-4" />
                     <span className="hidden sm:inline">{copy.friendUnlocked}</span>
                   </span>
@@ -563,7 +609,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     }`}
                   >
                     <UserPlus className="h-4 w-4" />
-                    <span className="hidden xs:inline sm:inline">
+                    <span className="hidden sm:inline">
                       {unlockState.partnerRequested
                         ? copy.friendPartnerWaiting
                         : unlockState.iRequested
@@ -579,7 +625,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     <span>{copy.friendProgress}</span>
                     <div className="h-1.5 w-12 overflow-hidden rounded-full bg-white/10">
                       <div
-                        className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                        className="h-full rounded-full bg-mint-400 transition-all duration-300"
                         style={{ width: `${progressPct}%` }}
                       />
                     </div>
@@ -589,14 +635,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
             )}
 
             {/* Prompt Cards toggle */}
-            {phase === 'connected' && (
+            {phase === 'connected' && features.promptCards && (
               <button
                 type="button"
                 onClick={() => setCardsOpen((v) => !v)}
                 aria-expanded={cardsOpen}
+                aria-label={copy.cardsLabel}
                 className={`flex h-10 w-10 items-center justify-center rounded-xl border transition active:scale-95 ${
                   cardsOpen
-                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+                    ? 'border-mint-400/40 bg-mint-400/15 text-mint-300'
                     : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
                 }`}
                 title={copy.cardsLabel}
@@ -610,39 +657,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenReport}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 active:scale-95"
+                aria-label={copy.reportBtn}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-coral-400/40 hover:bg-coral-400/10 hover:text-coral-400 active:scale-95"
                 title={copy.reportBtn}
               >
                 <ShieldAlert className="h-4 w-4" />
               </button>
             )}
 
-            {/* Leave (double-press confirm) */}
+            {/* Leave */}
             {phase === 'connected' && (
               <button
                 type="button"
-                onClick={handleBackClick}
-                className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition active:scale-95 ${
-                  confirmLeave
-                    ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
-                    : 'border-white/15 bg-white/[0.09] text-white hover:bg-white/[0.15]'
-                }`}
-                title={confirmLeave ? copy.backConfirmHint : copy.leaveBtn}
+                onClick={onRequestLeave}
+                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3 text-sm font-bold text-white transition hover:border-coral-400/35 hover:bg-coral-400/10 hover:text-coral-400 active:scale-95"
+                title={copy.leaveBtn}
               >
                 <LogOut className="h-4 w-4" />
-                <span>{confirmLeave ? copy.nextConfirm : copy.leaveBtn}</span>
+                <span className="hidden sm:inline">{copy.leaveBtn}</span>
               </button>
             )}
           </div>
         </div>
-
-        {/* Back-press confirmation bar */}
-        {confirmLeave && phase === 'connected' && (
-          <div className="animate-fade-in flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200">
-            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-            <span>{copy.backConfirmHint}</span>
-          </div>
-        )}
 
         {/* Error / Moderation Alert Banner */}
         {errorBanner && (
@@ -828,7 +864,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                           className={`cursor-pointer rounded-2xl border px-3.5 py-2 text-sm leading-relaxed shadow-sm transition active:scale-[0.99] sm:px-4 sm:py-2.5 sm:text-base ${
                             isMe
                               ? `bg-gradient-to-br rounded-br-sm ${themeStyle.bubbleMe}`
-                              : 'rounded-bl-sm border-white/10 bg-white/[0.07] text-slate-100'
+                              : 'rounded-bl-sm border-white/[0.08] bg-[#121728]/90 text-slate-100'
                           }`}
                         >
                           {msg.replyTo && (
@@ -903,7 +939,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             }}
                             className={`rounded-full p-1.5 text-lg transition hover:scale-125 hover:bg-white/10 active:scale-95 ${
                               isMine
-                                ? 'scale-110 bg-emerald-500/25 ring-1 ring-emerald-400/70'
+                                ? 'scale-110 bg-mint-400/25 ring-1 ring-mint-400/70'
                                 : ''
                             }`}
                           >
@@ -943,7 +979,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                             }}
                             className={`animate-reaction-pop inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm transition active:scale-95 ${
                               iReacted
-                                ? 'border-emerald-400/50 bg-emerald-500/20 text-white'
+                                ? 'border-mint-400/50 bg-mint-400/20 text-white'
                                 : 'border-white/10 bg-white/[0.05] text-slate-300'
                             }`}
                           >
@@ -959,7 +995,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   {(showSeenStatus || showSentStatus) && (
                     <span
                       className={`mt-0.5 px-1 text-xs font-medium ${
-                        showSeenStatus ? 'text-cyan-300' : 'text-slate-400'
+                        showSeenStatus ? 'text-mint-300' : 'text-slate-400'
                       }`}
                     >
                       {showSeenStatus ? copy.seenLabel : copy.sentLabel}
@@ -989,51 +1025,172 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
             {/* Friend Unlocked Banner */}
             {unlockState.becameFriends && phase === 'connected' && (
-              <div className="animate-pop-in mx-auto my-2 flex max-w-md items-center justify-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-4 py-2.5 text-sm font-semibold text-emerald-300">
+              <div className="animate-pop-in mx-auto my-2 flex max-w-md items-center justify-center gap-2 rounded-2xl border border-mint-400/35 bg-mint-400/10 px-4 py-2.5 text-sm font-semibold text-mint-300">
                 <Flame className="h-4 w-4" />
                 <span>{copy.friendBecame}</span>
               </div>
             )}
 
-            {/* Chat Ended Banner */}
-            {phase === 'ended' && (
-              <div className="animate-modal-in mx-auto my-4 max-w-md rounded-2xl border border-white/12 bg-slate-950/75 p-5 text-center shadow-xl">
-                <p className="text-sm font-medium text-slate-200 sm:text-base">
-                  {endedReason === 'reported'
-                    ? copy.endedReported
-                    : endedReason === 'you_left'
-                      ? copy.endedYou
-                      : copy.endedPartner}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={onFindNew}
-                    className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-gradient-to-r px-5 py-2.5 text-sm font-extrabold shadow-lg transition active:scale-95 ${themeStyle.accentBtn}`}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    <span>{copy.newMatch}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    className="min-h-[46px] rounded-xl border border-white/12 bg-white/[0.05] px-5 py-2.5 text-sm font-semibold text-slate-300 transition hover:bg-white/[0.1] hover:text-white active:scale-95"
-                  >
-                    {copy.backHome}
-                  </button>
+            {/* Chat Ended State */}
+            {phase === 'ended' && (() => {
+              const endedTitle =
+                endedReason === 'reported'
+                  ? copy.reportedTitle
+                  : endedReason === 'you_left'
+                    ? copy.youEndedTitle
+                    : endedReason === 'disconnected'
+                      ? copy.disconnectedTitle
+                      : copy.strangerLeftTitle;
+              const endedSub =
+                endedReason === 'reported'
+                  ? copy.reportedSub
+                  : endedReason === 'you_left'
+                    ? copy.youEndedSub
+                    : endedReason === 'disconnected'
+                      ? copy.disconnectedSub
+                      : copy.strangerLeftSub;
+              const canTalkAgain =
+                features.talkAgain &&
+                endedReason !== 'reported' &&
+                endedReason !== 'disconnected';
+              const taWaiting = talkAgainStatus === 'waiting';
+              const taClosed =
+                talkAgainStatus === 'expired' || talkAgainStatus === 'unavailable';
+              const connectedReason = endedReason === 'partner_left' || endedReason === null;
+
+              return (
+                <div className="animate-modal-in mx-auto my-4 w-full max-w-md">
+                  <div className="uc-panel overflow-hidden p-6 text-center">
+                    <span
+                      className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border ${
+                        endedReason === 'reported'
+                          ? 'border-coral-400/30 bg-coral-400/10 text-coral-400'
+                          : endedReason === 'disconnected'
+                            ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+                            : connectedReason
+                              ? 'border-mint-400/25 bg-mint-400/10 text-mint-300'
+                              : 'border-iris-400/25 bg-iris-400/10 text-iris-300'
+                      }`}
+                    >
+                      {endedReason === 'reported' ? (
+                        <ShieldAlert className="h-6 w-6" />
+                      ) : endedReason === 'disconnected' ? (
+                        <WifiOff className="h-6 w-6" />
+                      ) : endedReason === 'you_left' ? (
+                        <LogOut className="h-6 w-6" />
+                      ) : (
+                        <MessageCircle className="h-6 w-6" />
+                      )}
+                    </span>
+
+                    <h3 className="uc-display mt-4 text-lg font-bold text-white sm:text-xl">
+                      {endedTitle}
+                    </h3>
+                    <p className="mt-1.5 text-sm leading-relaxed text-slate-400">{endedSub}</p>
+
+                    {canTalkAgain && (
+                      <div
+                        className={`mt-5 rounded-2xl border p-4 text-center transition ${
+                          talkAgainInvited && !taClosed
+                            ? 'animate-glow-pulse border-mint-400/50 bg-mint-400/10'
+                            : 'border-white/10 bg-white/[0.03]'
+                        }`}
+                      >
+                        {talkAgainInvited && !taWaiting && !taClosed && (
+                          <p className="mb-2.5 text-sm font-bold text-mint-200">
+                            {copy.talkAgainPartnerWants}
+                          </p>
+                        )}
+
+                        {taClosed ? (
+                          <p className="text-sm font-medium text-slate-400">
+                            {talkAgainStatus === 'expired'
+                              ? copy.talkAgainExpired
+                              : copy.talkAgainUnavailable}
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={onTalkAgain}
+                            disabled={taWaiting}
+                            className={`uc-btn w-full py-2.5 text-sm ${
+                              taWaiting
+                                ? 'cursor-default border-white/10 bg-white/[0.04] text-slate-300'
+                                : 'uc-btn-primary'
+                            }`}
+                          >
+                            {taWaiting ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                <span>{copy.talkAgainWaiting}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Flame className="h-4 w-4" />
+                                <span>{copy.talkAgain}</span>
+                              </>
+                            )}
+                            {talkAgainExpiresAt && (
+                              <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-black/20 px-2 py-0.5 font-mono-code text-[11px]">
+                                <Clock className="h-3 w-3" />
+                                {talkAgainSecondsLeft}s
+                              </span>
+                            )}
+                          </button>
+                        )}
+
+                        {!taClosed && (
+                          <p className="mt-2.5 text-xs leading-relaxed text-slate-500">
+                            {copy.talkAgainHint}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="mt-5 flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={onFindNew}
+                          className={`uc-btn uc-btn-primary min-h-[46px] px-5 py-2.5 text-sm`}
+                        >
+                          <RefreshCw className="h-4 w-4" />
+                          <span>{copy.newChat}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onGoHome}
+                          className="uc-btn uc-btn-ghost min-h-[46px] px-5 py-2.5 text-sm"
+                        >
+                          <Home className="h-4 w-4" />
+                          <span>{copy.backHome}</span>
+                        </button>
+                      </div>
+                      {messages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleSaveChat}
+                          className="mx-auto inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-400 transition hover:bg-white/[0.05] hover:text-slate-200"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          <span>{savedChat ? copy.chatSaved : copy.saveChatOnPhone}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
 
         {/* Bottom Composer Area (Pinned cleanly above mobile keyboard) */}
         {phase === 'connected' && (
-          <div className="shrink-0 border-t border-white/[0.08] bg-slate-950/70 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-2.5">
+          <div className="shrink-0 border-t border-white/[0.07] bg-[#06070e]/75 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-2.5">
             {replyTo && (
               <div className="animate-fade-up mb-2 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-sm text-slate-300">
                 <div className="flex items-center gap-2 truncate">
-                  <CornerUpLeft className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <CornerUpLeft className="h-4 w-4 shrink-0 text-mint-300" />
                   <span className="truncate">
                     {copy.replyingTo}{' '}
                     <strong>
@@ -1063,7 +1220,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.07] active:scale-[0.99]"
                 >
-                  <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" />
+                  <Sparkles className="h-4 w-4 shrink-0 text-mint-300" />
                   <span>{copy.cardIcebreaker}</span>
                 </button>
                 <button
@@ -1074,7 +1231,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-slate-200 transition hover:bg-white/[0.07] active:scale-[0.99]"
                 >
-                  <Dices className="h-4 w-4 shrink-0 text-cyan-400" />
+                  <Dices className="h-4 w-4 shrink-0 text-iris-300" />
                   <span>{copy.cardWouldYouRather}</span>
                 </button>
                 <button
@@ -1134,6 +1291,45 @@ export const ChatView: React.FC<ChatViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Leave confirmation dialog (used by browser back + Leave button) */}
+      {leaveConfirmOpen && phase === 'connected' && (
+        <div
+          className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
+          role="dialog"
+          aria-modal="true"
+          aria-label={copy.leaveConfirmTitle}
+          onClick={(e) => e.target === e.currentTarget && onLeaveStay()}
+        >
+          <div className="animate-modal-in w-full max-w-sm rounded-3xl border border-white/10 bg-[#0a0d18] p-6 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-coral-400/30 bg-coral-400/10 text-coral-400">
+                <LogOut className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="uc-display text-base font-bold text-white">{copy.leaveConfirmTitle}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-400">{copy.leaveConfirmBody}</p>
+              </div>
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={onLeaveStay}
+                className="uc-btn uc-btn-primary min-h-[44px] px-4 py-2.5 text-sm"
+              >
+                {copy.leaveConfirmStay}
+              </button>
+              <button
+                type="button"
+                onClick={onLeaveConfirm}
+                className="uc-btn uc-btn-danger min-h-[44px] px-4 py-2.5 text-sm"
+              >
+                {copy.leaveConfirmLeave}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 };

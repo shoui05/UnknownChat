@@ -1,5 +1,6 @@
 import type { Server, Socket } from 'socket.io';
 import type {
+  AdminActiveUser,
   ChatResumedPayload,
   FriendPresenceMap,
   FriendPresenceStatus,
@@ -10,10 +11,18 @@ import type {
   ReportReason,
   WireMessage,
 } from '../shared/types';
+import {
+  recordChatCompleted,
+  recordChatStarted,
+  recordMessage,
+  recordVisit,
+  updateOnlinePeak,
+} from './analytics';
 import { pickIcebreaker, pickPromptCard } from './icebreakers';
 import {
   checkMessageRateLimit,
   clearRateLimit,
+  getPublicSiteConfig,
   getSiteConfig,
   isBanned,
   isInQuietZone,
@@ -32,6 +41,7 @@ interface UserSession {
   roomId: string | null;
   queuePrefs: MatchPreferences | null;
   queueJoinedAt: number;
+  connectedAt: number;
   lastPartnerPeerId: string | null;
   lastMatchEndedAt: number;
   lastNextAt: number;
@@ -50,14 +60,30 @@ interface ChatRoom {
   peerB: string; // socketId
   peerInfoA: RoomPeerInfo;
   peerInfoB: RoomPeerInfo;
+  prefsA: MatchPreferences;
+  prefsB: MatchPreferences;
   icebreaker: string;
   isFriendMatch: boolean;
   sharedInterests: string[];
   languagePref: MatchPreferences['languagePref'];
+  createdAt: number;
   messages: WireMessage[];
   msgCountByPeerId: Map<string, number>;
   friendRequests: Set<string>; // socketIds
   becameFriends: boolean;
+}
+
+interface PendingTalkAgain {
+  key: string;
+  anonA: string;
+  anonB: string;
+  prefsA: MatchPreferences;
+  prefsB: MatchPreferences;
+  sharedInterests: string[];
+  isFriendMatch: boolean;
+  requested: Set<string>;
+  expiresAt: number;
+  timer: NodeJS.Timeout;
 }
 
 interface PendingInvite {
@@ -71,6 +97,7 @@ interface PendingInvite {
 
 const MAX_ROOM_MESSAGES = 200;
 const INTEREST_WAIT_WINDOW_MS = 4000;
+const TALK_AGAIN_WINDOW_MS = 60 * 1000;
 
 export class MatchmakerEngine {
   private io: Server;
@@ -79,6 +106,7 @@ export class MatchmakerEngine {
   private queue: string[] = []; // socketIds waiting in queue
   private rooms = new Map<string, ChatRoom>(); // roomId -> room
   private pendingInvites = new Map<string, PendingInvite>();
+  private pendingTalkAgain = new Map<string, PendingTalkAgain>();
   private disconnectTimers = new Map<string, NodeJS.Timeout>(); // `${roomId}:${slot}`
   private queueSweepInterval: NodeJS.Timeout;
   private statsInterval: NodeJS.Timeout;
@@ -107,7 +135,7 @@ export class MatchmakerEngine {
   public kickAnonUser(anonId: string): void {
     const sockets = this.socketsByAnon.get(anonId);
     if (!sockets) return;
-    for (const sid of sockets) {
+    for (const sid of Array.from(sockets)) {
       this.removeFromQueue(sid);
       const s = this.sessions.get(sid);
       if (s?.roomId) {
@@ -116,6 +144,12 @@ export class MatchmakerEngine {
       this.io.to(sid).emit('chat:error', {
         message: 'Your session has been suspended by moderation.',
       });
+      const live = this.getLiveSocket(sid);
+      if (live) {
+        live.disconnect(true);
+      } else {
+        this.cleanupSession(sid);
+      }
     }
     this.broadcastStats();
   }
@@ -127,6 +161,10 @@ export class MatchmakerEngine {
       clearTimeout(invite.timer);
     }
     this.pendingInvites.clear();
+    for (const pending of this.pendingTalkAgain.values()) {
+      clearTimeout(pending.timer);
+    }
+    this.pendingTalkAgain.clear();
     for (const timer of this.disconnectTimers.values()) {
       clearTimeout(timer);
     }
@@ -141,8 +179,48 @@ export class MatchmakerEngine {
     };
   }
 
+  public getActiveUsers(): AdminActiveUser[] {
+    const byAnon = new Map<string, AdminActiveUser>();
+    for (const session of this.sessions.values()) {
+      const state: AdminActiveUser['state'] = session.roomId
+        ? 'chatting'
+        : this.queue.includes(session.socketId)
+          ? 'waiting'
+          : 'idle';
+      const existing = byAnon.get(session.anonId);
+      if (!existing) {
+        byAnon.set(session.anonId, {
+          anonId: session.anonId,
+          state,
+          connectedAt: session.connectedAt,
+          socketCount: 1,
+        });
+      } else {
+        existing.socketCount += 1;
+        existing.connectedAt = Math.min(existing.connectedAt, session.connectedAt);
+        if (state === 'chatting' || (state === 'waiting' && existing.state === 'idle')) {
+          existing.state = state;
+        }
+      }
+    }
+    return Array.from(byAnon.values())
+      .sort((a, b) => b.connectedAt - a.connectedAt)
+      .slice(0, 200);
+  }
+
   private broadcastStats(): void {
-    this.io.emit('stats:update', this.getStats());
+    const stats = this.getStats();
+    updateOnlinePeak(stats.onlineUsers);
+    this.io.emit('stats:update', stats);
+  }
+
+  private cancelPendingTalkAgainFor(anonId: string): void {
+    for (const [key, pending] of this.pendingTalkAgain.entries()) {
+      if (pending.anonA === anonId || pending.anonB === anonId) {
+        clearTimeout(pending.timer);
+        this.pendingTalkAgain.delete(key);
+      }
+    }
   }
 
   public registerSocket(socket: Socket): void {
@@ -172,6 +250,7 @@ export class MatchmakerEngine {
           roomId: existing?.roomId || null,
           queuePrefs: existing?.queuePrefs || null,
           queueJoinedAt: existing?.queueJoinedAt || 0,
+          connectedAt: existing?.connectedAt || Date.now(),
           lastPartnerPeerId: existing?.lastPartnerPeerId || null,
           lastMatchEndedAt: existing?.lastMatchEndedAt || 0,
           lastNextAt: existing?.lastNextAt || 0,
@@ -179,9 +258,11 @@ export class MatchmakerEngine {
 
         this.sessions.set(socket.id, session);
         this.addAnonMapping(session.anonId, socket.id);
+        recordVisit(session.anonId);
+        updateOnlinePeak(this.getStats().onlineUsers);
 
         socket.emit('stats:update', this.getStats());
-        socket.emit('site:config', getSiteConfig());
+        socket.emit('site:config', getPublicSiteConfig());
         this.sendFriendPresenceTo(session);
         this.notifyFriendsOfPresence(session.anonId);
       },
@@ -316,6 +397,7 @@ export class MatchmakerEngine {
         this.endRoom(session.roomId, socket.id, 'you_left', false);
       }
 
+      this.cancelPendingTalkAgainFor(session.anonId);
       session.queuePrefs = this.normalizePrefs(prefs);
       session.queueJoinedAt = Date.now();
 
@@ -391,6 +473,7 @@ export class MatchmakerEngine {
       room.msgCountByPeerId.set(session.peerId, prevCount + 1);
 
       this.emitToRoom(room, 'chat:message', msg);
+      recordMessage();
       this.broadcastFriendUnlockState(room);
     });
 
@@ -467,6 +550,11 @@ export class MatchmakerEngine {
       if (!session || !session.roomId) return;
       const room = this.rooms.get(session.roomId);
       if (!room) return;
+
+      if (!getSiteConfig().features.promptCards) {
+        socket.emit('chat:error', { message: 'Prompt cards are temporarily disabled.' });
+        return;
+      }
 
       const rate = checkMessageRateLimit(socket.id);
       if (!rate.allowed) {
@@ -571,6 +659,11 @@ export class MatchmakerEngine {
       const room = this.rooms.get(session.roomId);
       if (!room || room.becameFriends) return;
 
+      if (!getSiteConfig().features.friendRequests) {
+        socket.emit('chat:error', { message: 'Friend requests are temporarily disabled.' });
+        return;
+      }
+
       const unlock = this.computeUnlockState(room, session.peerId);
       if (!unlock.unlocked) return;
 
@@ -604,6 +697,15 @@ export class MatchmakerEngine {
       if (!session || !payload?.toAnonId) return;
 
       const targetAnonId = String(payload.toAnonId);
+
+      if (!getSiteConfig().features.friendRequests) {
+        socket.emit('invite:status', {
+          inviteId: '',
+          status: 'unavailable',
+          message: 'Friend invites are temporarily disabled.',
+        });
+        return;
+      }
 
       if (!session.friendIds.has(targetAnonId)) {
         socket.emit('invite:status', {
@@ -722,6 +824,12 @@ export class MatchmakerEngine {
       this.broadcastStats();
     });
 
+    socket.on('chat:talk_again', () => {
+      const session = this.sessions.get(socket.id);
+      if (!session) return;
+      this.handleTalkAgain(session);
+    });
+
     socket.on('disconnect', () => {
       const session = this.sessions.get(socket.id);
       clearRateLimit(socket.id);
@@ -751,7 +859,104 @@ export class MatchmakerEngine {
           .filter(Boolean)
           .slice(0, 6)
       : [];
-    return { languagePref, mood, interests };
+    const regionPref = prefs?.regionPref === 'bd' ? 'bd' : 'worldwide';
+    return { languagePref, mood, interests, regionPref };
+  }
+
+  private handleTalkAgain(requester: UserSession): void {
+    const notify = (status: 'waiting' | 'matched' | 'unavailable' | 'expired'): void => {
+      this.io.to(requester.socketId).emit('chat:talk_again_status', { status });
+    };
+
+    if (!getSiteConfig().features.talkAgain || requester.roomId) {
+      notify('unavailable');
+      return;
+    }
+
+    const now = Date.now();
+    let pending: PendingTalkAgain | undefined;
+    for (const entry of this.pendingTalkAgain.values()) {
+      if (
+        entry.expiresAt > now &&
+        (entry.anonA === requester.anonId || entry.anonB === requester.anonId)
+      ) {
+        pending = entry;
+        break;
+      }
+    }
+
+    if (!pending) {
+      notify('unavailable');
+      return;
+    }
+
+    const isA = pending.anonA === requester.anonId;
+    const partnerAnonId = isA ? pending.anonB : pending.anonA;
+    pending.requested.add(requester.anonId);
+
+    if (pending.requested.has(partnerAnonId)) {
+      const partnerSession = this.findAvailableSession(partnerAnonId);
+      if (!partnerSession || partnerSession.roomId) {
+        clearTimeout(pending.timer);
+        this.pendingTalkAgain.delete(pending.key);
+        notify('unavailable');
+        return;
+      }
+
+      clearTimeout(pending.timer);
+      this.pendingTalkAgain.delete(pending.key);
+      this.removeFromQueue(requester.socketId);
+      this.removeFromQueue(partnerSession.socketId);
+
+      requester.queuePrefs = isA ? pending.prefsA : pending.prefsB;
+      partnerSession.queuePrefs = isA ? pending.prefsB : pending.prefsA;
+
+      this.io.to(requester.socketId).emit('chat:talk_again_status', { status: 'matched' });
+      this.io.to(partnerSession.socketId).emit('chat:talk_again_status', { status: 'matched' });
+      this.createPairRoom(
+        requester,
+        partnerSession,
+        pending.sharedInterests,
+        pending.isFriendMatch,
+      );
+      this.broadcastStats();
+      return;
+    }
+
+    notify('waiting');
+    const partnerSession = this.findAvailableSession(partnerAnonId);
+    if (partnerSession && !partnerSession.roomId) {
+      this.io
+        .to(partnerSession.socketId)
+        .emit('chat:talk_again_invite', { expiresAt: pending.expiresAt });
+    }
+  }
+
+  private findAvailableSession(anonId: string): UserSession | undefined {
+    const sockets = this.socketsByAnon.get(anonId);
+    if (!sockets) return undefined;
+    let fallback: UserSession | undefined;
+    for (const sid of sockets) {
+      const session = this.sessions.get(sid);
+      if (!session) continue;
+      if (!session.roomId) return session;
+      fallback = fallback || session;
+    }
+    return fallback;
+  }
+
+  private emitTalkAgainStatusToAnon(
+    anonId: string,
+    status: 'waiting' | 'matched' | 'unavailable' | 'expired',
+  ): void {
+    const sockets = this.socketsByAnon.get(anonId);
+    if (!sockets) return;
+    for (const sid of sockets) {
+      const session = this.sessions.get(sid);
+      if (session && !session.roomId) {
+        this.io.to(sid).emit('chat:talk_again_status', { status });
+      }
+    }
   }
 
   private addAnonMapping(anonId: string, socketId: string): void {
@@ -827,6 +1032,11 @@ export class MatchmakerEngine {
         const bQuiet = isInQuietZone(b.anonId);
         if (aQuiet !== bQuiet) continue;
 
+        // "Only Bangladesh" users only match other "Only Bangladesh" users.
+        const regionA = a.queuePrefs.regionPref === 'bd' ? 'bd' : 'worldwide';
+        const regionB = b.queuePrefs.regionPref === 'bd' ? 'bd' : 'worldwide';
+        if ((regionA === 'bd') !== (regionB === 'bd')) continue;
+
         const langA = a.queuePrefs.languagePref;
         const langB = b.queuePrefs.languagePref;
         const langCompatible = langA === 'any' || langB === 'any' || langA === langB;
@@ -838,12 +1048,14 @@ export class MatchmakerEngine {
           this.queue.length > 2;
         if (justEndedTogether) continue;
 
-        const shared = this.computeSharedInterests(a.queuePrefs.interests, b.queuePrefs.interests);
+        const interestMatching = getSiteConfig().features.interestMatching;
+        const interestsA = interestMatching ? a.queuePrefs.interests : [];
+        const interestsB = interestMatching ? b.queuePrefs.interests : [];
+        const shared = this.computeSharedInterests(interestsA, interestsB);
         const sameMood = a.queuePrefs.mood === b.queuePrefs.mood ? 1 : 0;
 
         const bWaitedMs = now - b.queueJoinedAt;
-        const eitherHasInterests =
-          a.queuePrefs.interests.length > 0 && b.queuePrefs.interests.length > 0;
+        const eitherHasInterests = interestsA.length > 0 && interestsB.length > 0;
         if (
           eitherHasInterests &&
           shared.length === 0 &&
@@ -893,8 +1105,10 @@ export class MatchmakerEngine {
     isFriendMatch: boolean,
   ): void {
     const roomId = `room_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-    const prefsA = a.queuePrefs || { languagePref: 'any', mood: 'chill', interests: [] };
-    const prefsB = b.queuePrefs || { languagePref: 'any', mood: 'chill', interests: [] };
+    const prefsA: MatchPreferences =
+      a.queuePrefs || { languagePref: 'any', mood: 'chill', interests: [], regionPref: 'worldwide' };
+    const prefsB: MatchPreferences =
+      b.queuePrefs || { languagePref: 'any', mood: 'chill', interests: [], regionPref: 'worldwide' };
 
     const effectiveLang =
       prefsA.languagePref === prefsB.languagePref
@@ -919,10 +1133,13 @@ export class MatchmakerEngine {
         mood: prefsB.mood,
         language: prefsB.languagePref,
       },
+      prefsA,
+      prefsB,
       icebreaker: pickIcebreaker(effectiveLang),
       isFriendMatch,
       sharedInterests,
       languagePref: effectiveLang,
+      createdAt: Date.now(),
       messages: [],
       msgCountByPeerId: new Map(),
       friendRequests: new Set(),
@@ -933,7 +1150,10 @@ export class MatchmakerEngine {
     b.roomId = roomId;
     a.queuePrefs = null;
     b.queuePrefs = null;
+    this.cancelPendingTalkAgainFor(a.anonId);
+    this.cancelPendingTalkAgainFor(b.anonId);
     this.rooms.set(roomId, room);
+    recordChatStarted();
 
     const icebreaker = room.icebreaker;
 
@@ -1004,6 +1224,37 @@ export class MatchmakerEngine {
 
     room.messages.length = 0;
     this.rooms.delete(roomId);
+    recordChatCompleted(now - room.createdAt);
+
+    // Give both sides a 60-second window to mutually tap "Talk Again".
+    if (reason !== 'reported' && reason !== 'disconnected' && getSiteConfig().features.talkAgain) {
+      const anonA = room.peerInfoA.anonId;
+      const anonB = room.peerInfoB.anonId;
+      if (anonA && anonB && anonA !== anonB) {
+        this.cancelPendingTalkAgainFor(anonA);
+        this.cancelPendingTalkAgainFor(anonB);
+        const key = [anonA, anonB].sort().join('|');
+        const expiresAt = now + TALK_AGAIN_WINDOW_MS;
+        const timer = setTimeout(() => {
+          this.pendingTalkAgain.delete(key);
+          this.emitTalkAgainStatusToAnon(anonA, 'expired');
+          this.emitTalkAgainStatusToAnon(anonB, 'expired');
+        }, TALK_AGAIN_WINDOW_MS);
+        timer.unref?.();
+        this.pendingTalkAgain.set(key, {
+          key,
+          anonA,
+          anonB,
+          prefsA: room.prefsA,
+          prefsB: room.prefsB,
+          sharedInterests: room.sharedInterests,
+          isFriendMatch: room.isFriendMatch,
+          requested: new Set(),
+          expiresAt,
+          timer,
+        });
+      }
+    }
 
     if (sessionA) {
       const isInitiator = sessionA.socketId === initiatorSocketId;

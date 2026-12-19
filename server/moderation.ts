@@ -1,9 +1,12 @@
 import type {
+  AdSlot,
+  FeatureToggles,
   ModerationReportSummary,
   ReportReason,
   SiteControlConfig,
   WireMessage,
 } from '../shared/types';
+import { recordReport } from './analytics';
 
 export interface TrustRecord {
   violations: number;
@@ -21,10 +24,128 @@ const trustStore = new Map<string, TrustRecord>();
 const reportStore: ModerationReportRecord[] = [];
 const rateWindows = new Map<string, number[]>();
 
+const DEFAULT_FEATURES: FeatureToggles = {
+  interestMatching: true,
+  friendRequests: true,
+  promptCards: true,
+  talkAgain: true,
+  adsEnabled: true,
+};
+
+const DEFAULT_ADS: AdSlot[] = [
+  {
+    id: 'ad_house',
+    title: 'UnknownChat',
+    description: 'No signup, no history. Share a fresh chat with a friend.',
+    url: '#',
+    cta: 'Learn more',
+    enabled: true,
+  },
+];
+
+const MAX_ADS = 10;
+
 let siteConfig: SiteControlConfig = {
   maintenanceMode: false,
   announcement: '',
+  features: { ...DEFAULT_FEATURES },
+  ads: DEFAULT_ADS.map((ad) => ({ ...ad })),
 };
+
+function cloneConfig(config: SiteControlConfig): SiteControlConfig {
+  return {
+    maintenanceMode: config.maintenanceMode,
+    announcement: config.announcement,
+    features: { ...config.features },
+    ads: config.ads.map((ad) => ({ ...ad })),
+  };
+}
+
+function sanitizeAd(raw: Partial<AdSlot>, fallbackId?: string): AdSlot | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const title = typeof raw.title === 'string' ? raw.title.trim().slice(0, 60) : '';
+  const description =
+    typeof raw.description === 'string' ? raw.description.trim().slice(0, 140) : '';
+  const cta = typeof raw.cta === 'string' && raw.cta.trim() ? raw.cta.trim().slice(0, 24) : 'Open';
+  const rawUrl = typeof raw.url === 'string' ? raw.url.trim() : '';
+  const url = /^https?:\/\/\S+$/i.test(rawUrl) || rawUrl === '#' ? rawUrl : '#';
+  if (!title) return null;
+  return {
+    id:
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim().slice(0, 40)
+        : fallbackId || `ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    title,
+    description,
+    url,
+    cta,
+    enabled: raw.enabled !== false,
+  };
+}
+
+export function getSiteConfig(): SiteControlConfig {
+  return cloneConfig(siteConfig);
+}
+
+/** Public config: only enabled ads, and none when ads are switched off. */
+export function getPublicSiteConfig(): SiteControlConfig {
+  const config = cloneConfig(siteConfig);
+  config.ads = config.features.adsEnabled ? config.ads.filter((ad) => ad.enabled) : [];
+  return config;
+}
+
+export function updateSiteConfig(partial: Partial<SiteControlConfig>): SiteControlConfig {
+  if (typeof partial.maintenanceMode === 'boolean') {
+    siteConfig.maintenanceMode = partial.maintenanceMode;
+  }
+  if (typeof partial.announcement === 'string') {
+    siteConfig.announcement = partial.announcement.trim().slice(0, 240);
+  }
+  if (partial.features && typeof partial.features === 'object') {
+    updateFeatures(partial.features);
+  }
+  if (Array.isArray(partial.ads)) {
+    const sanitized = partial.ads
+      .slice(0, MAX_ADS)
+      .map((ad) => sanitizeAd(ad))
+      .filter((ad): ad is AdSlot => Boolean(ad));
+    siteConfig.ads = sanitized;
+  }
+  return getSiteConfig();
+}
+
+export function updateFeatures(partial: Partial<FeatureToggles>): FeatureToggles {
+  if (partial && typeof partial === 'object') {
+    for (const key of Object.keys(DEFAULT_FEATURES) as Array<keyof FeatureToggles>) {
+      if (typeof partial[key] === 'boolean') {
+        siteConfig.features[key] = partial[key] as boolean;
+      }
+    }
+  }
+  return { ...siteConfig.features };
+}
+
+export function upsertAd(raw: Partial<AdSlot>): AdSlot | null {
+  const existing = raw?.id ? siteConfig.ads.find((ad) => ad.id === raw.id) : undefined;
+  const sanitized = sanitizeAd({ ...raw, id: existing?.id || raw?.id });
+  if (!sanitized) return null;
+
+  if (existing) {
+    Object.assign(existing, sanitized);
+    return { ...existing };
+  }
+
+  if (siteConfig.ads.length >= MAX_ADS) return null;
+  siteConfig.ads.push(sanitized);
+  return { ...sanitized };
+}
+
+export function deleteAd(id: string): boolean {
+  const idx = siteConfig.ads.findIndex((ad) => ad.id === id);
+  if (idx < 0) return false;
+  siteConfig.ads.splice(idx, 1);
+  return true;
+}
 
 const QUIET_ZONE_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 const REPORT_RETENTION_MS = 24 * 60 * 60 * 1000; // 24 hours max for reported evidence
@@ -42,20 +163,6 @@ const EXPLICIT_OR_ABUSE_PATTERNS: RegExp[] = [
 ];
 
 const SPAM_REPEAT_REGEX = /(.)\1{14,}/;
-
-export function getSiteConfig(): SiteControlConfig {
-  return { ...siteConfig };
-}
-
-export function updateSiteConfig(partial: Partial<SiteControlConfig>): SiteControlConfig {
-  if (typeof partial.maintenanceMode === 'boolean') {
-    siteConfig.maintenanceMode = partial.maintenanceMode;
-  }
-  if (typeof partial.announcement === 'string') {
-    siteConfig.announcement = partial.announcement.trim().slice(0, 240);
-  }
-  return getSiteConfig();
-}
 
 export function getTrustRecord(anonId: string): TrustRecord {
   const existing = trustStore.get(anonId);
@@ -268,6 +375,7 @@ export function recordModerationReport(params: {
   }
 
   void dispatchWebhookAlert(report);
+  recordReport();
 
   return { quietZoned, report };
 }

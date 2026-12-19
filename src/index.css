@@ -2,6 +2,21 @@
 
 /* Balanced, phone-friendly typography scale (readable without feeling oversized) */
 @theme {
+  --font-display: 'Sora', 'Plus Jakarta Sans', 'Hind Siliguri', system-ui, sans-serif;
+  --color-ink-950: #05060c;
+  --color-ink-900: #0a0c17;
+  --color-ink-800: #111527;
+  --color-ink-700: #1a2038;
+  --color-mint-200: #c8fff0;
+  --color-mint-300: #8ff2d3;
+  --color-mint-400: #5decc0;
+  --color-mint-500: #34e3b0;
+  --color-mint-600: #1fbf95;
+  --color-iris-300: #c3b8ff;
+  --color-iris-400: #9b8cff;
+  --color-iris-500: #7c6cff;
+  --color-coral-400: #ff8fa3;
+
   --text-xs: 0.75rem;
   --text-xs--line-height: 1.15rem;
   --text-sm: 0.875rem;
@@ -337,6 +352,186 @@
     -webkit-user-select: none;
     user-select: none;
   }
+}
+
+/* ============================================================
+   UnknownChat — "Midnight Ink" design system
+   Deep ink canvas, mint + iris aurora mesh, film grain and faint
+   signal rings. Original identity — no dotted-grid, no clone.
+   ============================================================ */
+.uc-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+}
+
+.uc-ambient {
+  background: #05060c;
+}
+.uc-ambient__mesh {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(820px 620px at 88% -8%, rgba(124, 108, 255, 0.22), transparent 62%),
+    radial-gradient(760px 560px at -6% 102%, rgba(52, 227, 176, 0.15), transparent 62%),
+    radial-gradient(620px 420px at 46% 118%, rgba(255, 143, 163, 0.08), transparent 60%),
+    linear-gradient(180deg, #080a16 0%, #06070e 52%, #04050a 100%);
+}
+.uc-ambient__rings {
+  position: absolute;
+  inset: -30%;
+  background: repeating-radial-gradient(
+    circle at 84% 8%,
+    transparent 0 150px,
+    rgba(155, 140, 255, 0.13) 150px 151px,
+    transparent 151px 250px
+  );
+  -webkit-mask-image: radial-gradient(circle at 84% 8%, #000 0%, transparent 46%);
+  mask-image: radial-gradient(circle at 84% 8%, #000 0%, transparent 46%);
+  opacity: 0.8;
+}
+.uc-ambient__rings-b {
+  position: absolute;
+  inset: -30%;
+  background: repeating-radial-gradient(
+    circle at 6% 98%,
+    transparent 0 120px,
+    rgba(93, 236, 192, 0.1) 120px 121px,
+    transparent 121px 210px
+  );
+  -webkit-mask-image: radial-gradient(circle at 6% 98%, #000 0%, transparent 42%);
+  mask-image: radial-gradient(circle at 6% 98%, #000 0%, transparent 42%);
+}
+.uc-ambient__beam {
+  position: absolute;
+  inset: -20%;
+  background: linear-gradient(
+    118deg,
+    transparent 34%,
+    rgba(124, 108, 255, 0.09) 46%,
+    rgba(52, 227, 176, 0.07) 52%,
+    transparent 64%
+  );
+  filter: blur(6px);
+  animation: uc-beam-drift 22s ease-in-out infinite alternate;
+}
+.uc-ambient__noise {
+  position: absolute;
+  inset: 0;
+  opacity: 0.06;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+@keyframes uc-beam-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) rotate(-1deg);
+  }
+  to {
+    transform: translate3d(2%, 1.5%, 0) rotate(1.5deg);
+  }
+}
+
+.uc-panel {
+  position: relative;
+  border-radius: 1.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.018) 42%,
+      rgba(255, 255, 255, 0.012) 100%
+    ),
+    rgba(10, 12, 23, 0.72);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.07) inset,
+    0 -1px 0 0 rgba(0, 0, 0, 0.35) inset,
+    0 24px 60px -28px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+.uc-panel-soft {
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  background: rgba(255, 255, 255, 0.032);
+}
+
+.uc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 700;
+  border-radius: 9999px;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.2s ease,
+    filter 0.2s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+  touch-action: manipulation;
+}
+.uc-btn:active {
+  transform: scale(0.975);
+}
+.uc-btn-primary {
+  color: #03130f;
+  background: linear-gradient(120deg, #8ff2d3 0%, #5decc0 28%, #34e3b0 62%, #38c8d8 100%);
+  box-shadow:
+    0 10px 30px -12px rgba(52, 227, 176, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.45) inset;
+}
+.uc-btn-primary:hover {
+  filter: brightness(1.06);
+}
+.uc-btn-primary:disabled {
+  filter: grayscale(0.35) brightness(0.8);
+  opacity: 0.7;
+}
+.uc-btn-ghost {
+  color: #dbe2f0;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+}
+.uc-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+.uc-btn-danger {
+  color: #ffe4e9;
+  border: 1px solid rgba(255, 143, 163, 0.32);
+  background: rgba(255, 143, 163, 0.13);
+}
+.uc-btn-danger:hover {
+  background: rgba(255, 143, 163, 0.22);
+}
+
+.uc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.035);
+  color: #c4ccdd;
+}
+.uc-chip-active {
+  border-color: rgba(93, 236, 192, 0.42);
+  background: rgba(93, 236, 192, 0.11);
+  color: #c8fff0;
+}
+
+.uc-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #8c96ad;
+}
+
+:focus-visible {
+  outline: 2px solid rgba(93, 236, 192, 0.65);
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {

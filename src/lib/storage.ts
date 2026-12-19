@@ -69,19 +69,24 @@ export function saveBlockedIds(ids: string[]): void {
 }
 
 export function loadPreferences(): MatchPreferences {
+  const defaults: MatchPreferences = {
+    languagePref: 'any',
+    mood: 'chill',
+    interests: ['Adda', 'Late Night'],
+    regionPref: 'worldwide',
+  };
   try {
     const raw = localStorage.getItem(KEYS.PREFS);
-    if (!raw) {
-      return { languagePref: 'any', mood: 'chill', interests: ['Adda', 'Late Night'] };
-    }
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw);
     return {
       languagePref: parsed.languagePref || 'any',
       mood: parsed.mood || 'chill',
       interests: Array.isArray(parsed.interests) ? parsed.interests : [],
+      regionPref: parsed.regionPref === 'bd' ? 'bd' : 'worldwide',
     };
   } catch {
-    return { languagePref: 'any', mood: 'chill', interests: ['Adda', 'Late Night'] };
+    return defaults;
   }
 }
 

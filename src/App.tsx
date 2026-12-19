@@ -11,6 +11,9 @@ import type {
   MatchPreferences,
   ReportReason,
   SiteControlConfig,
+  TalkAgainInvitePayload,
+  TalkAgainStatus,
+  TalkAgainStatusPayload,
   ThemeId,
   UiLanguage,
   WireMessage,
@@ -39,11 +42,12 @@ import {
   saveUiLanguage,
 } from './lib/storage';
 import { Header } from './components/Header';
+import { AmbientBackground } from './components/AmbientBackground';
 import { LandingView } from './components/LandingView';
 import { ChatView, type ChatScreenPhase } from './components/ChatView';
 import { FriendsDrawer } from './components/FriendsDrawer';
 import { ReportModal } from './components/ReportModal';
-import { GuidelinesModal } from './components/GuidelinesModal';
+import { GuidelinesModal, type LegalSection } from './components/GuidelinesModal';
 import { InviteToast } from './components/InviteToast';
 
 const INITIAL_UNLOCK: FriendUnlockState = {
@@ -79,6 +83,14 @@ export function App() {
   const [siteConfig, setSiteConfig] = useState<SiteControlConfig>({
     maintenanceMode: false,
     announcement: '',
+    features: {
+      interestMatching: true,
+      friendRequests: true,
+      promptCards: true,
+      talkAgain: true,
+      adsEnabled: true,
+    },
+    ads: [],
   });
   const [stats, setStats] = useState<LiveStats>({
     onlineUsers: 1,
@@ -103,8 +115,13 @@ export function App() {
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [guidelinesOpen, setGuidelinesOpen] = useState(false);
+  const [legalSection, setLegalSection] = useState<LegalSection>('safety');
   const [incomingInvite, setIncomingInvite] = useState<IncomingInvite | null>(null);
   const [inviteStatusBanner, setInviteStatusBanner] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [talkAgainStatus, setTalkAgainStatus] = useState<TalkAgainStatus>('idle');
+  const [talkAgainExpiresAt, setTalkAgainExpiresAt] = useState<number | null>(null);
+  const [talkAgainInvited, setTalkAgainInvited] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
   const searchingRef = useRef(false);
@@ -112,10 +129,132 @@ export function App() {
   const blockedRef = useRef(blockedIds);
   const viewRef = useRef(view);
   const chatPhaseRef = useRef(chatPhase);
+  const landingStepRef = useRef(landingStep);
+  const navStackRef = useRef<string[]>(['landing']);
+  const pendingNavIntentRef = useRef<'none' | 'leave-to-landing' | 'goto-setup'>('none');
+  const overlayPushedRef = useRef(false);
+  const overlayOpenRef = useRef(false);
+  const screenRef = useRef<'landing' | 'setup' | 'chat'>('landing');
   friendsRef.current = friends;
   blockedRef.current = blockedIds;
   viewRef.current = view;
   chatPhaseRef.current = chatPhase;
+  landingStepRef.current = landingStep;
+  screenRef.current = view === 'chat' ? 'chat' : landingStep === 'setup' ? 'setup' : 'landing';
+
+  const anyOverlayOpen = friendsOpen || reportOpen || guidelinesOpen;
+
+  const pushScreen = useCallback((kind: 'setup' | 'chat') => {
+    const stack = navStackRef.current;
+    if (stack[stack.length - 1] === kind) return;
+    stack.push(kind);
+    window.history.pushState({ uc: kind }, '');
+  }, []);
+
+  // Seed the base history entry + sync stack with any state restored on refresh
+  useEffect(() => {
+    const state = window.history.state as { uc?: string } | null;
+    if (!state || typeof state.uc !== 'string') {
+      window.history.replaceState({ uc: 'landing' }, '');
+      navStackRef.current = ['landing'];
+    } else if (state.uc === 'chat') {
+      navStackRef.current = ['landing', 'chat'];
+    } else if (state.uc === 'setup') {
+      navStackRef.current = ['landing', 'setup'];
+    }
+  }, []);
+
+  // Modals/drawers get one history entry so the phone back button closes them first
+  useEffect(() => {
+    overlayOpenRef.current = anyOverlayOpen;
+    if (anyOverlayOpen && !overlayPushedRef.current) {
+      overlayPushedRef.current = true;
+      navStackRef.current.push('overlay');
+      window.history.pushState({ uc: 'overlay' }, '');
+    } else if (!anyOverlayOpen && overlayPushedRef.current) {
+      overlayPushedRef.current = false;
+      if (navStackRef.current[navStackRef.current.length - 1] === 'overlay') {
+        window.history.back();
+      }
+    }
+  }, [anyOverlayOpen]);
+
+  // Browser back button handling: overlays close first, active chats ask before leaving
+  useEffect(() => {
+    const onPopState = (e: PopStateEvent) => {
+      const raw = (e.state as { uc?: string } | null)?.uc;
+      const target = raw === 'setup' || raw === 'chat' || raw === 'overlay' ? raw : 'landing';
+
+      const stack = navStackRef.current;
+      const idx = stack.lastIndexOf(target);
+      navStackRef.current = idx >= 0 ? stack.slice(0, idx + 1) : ['landing'];
+
+      const intent = pendingNavIntentRef.current;
+      if (intent !== 'none') {
+        pendingNavIntentRef.current = 'none';
+        if (intent === 'leave-to-landing') {
+          navStackRef.current = ['landing'];
+          setView('landing');
+          setLandingStep('welcome');
+          return;
+        }
+        setView('landing');
+        setLandingStep('setup');
+        if (navStackRef.current[navStackRef.current.length - 1] !== 'setup') {
+          navStackRef.current.push('setup');
+          window.history.pushState({ uc: 'setup' }, '');
+        }
+        return;
+      }
+
+      if (overlayOpenRef.current) {
+        overlayPushedRef.current = false;
+        setFriendsOpen(false);
+        setReportOpen(false);
+        setGuidelinesOpen(false);
+        const screen = screenRef.current;
+        if (target !== screen) {
+          navStackRef.current.push(screen);
+          window.history.pushState({ uc: screen }, '');
+        }
+        return;
+      }
+
+      const screen = screenRef.current;
+
+      if (screen === 'chat') {
+        if (chatPhaseRef.current === 'connected') {
+          if (target !== 'chat') {
+            navStackRef.current.push('chat');
+            window.history.pushState({ uc: 'chat' }, '');
+          }
+          setLeaveConfirmOpen(true);
+          return;
+        }
+        if (chatPhaseRef.current === 'searching') {
+          searchingRef.current = false;
+          socketRef.current?.emit('queue:leave');
+          setQueuePosition(0);
+        }
+        setLeaveConfirmOpen(false);
+        setView('landing');
+        setLandingStep(target === 'setup' ? 'setup' : 'welcome');
+        return;
+      }
+
+      if (screen === 'setup') {
+        if (target === 'landing') setLandingStep('welcome');
+        else if (target === 'setup') setLandingStep('setup');
+        return;
+      }
+
+      if (target === 'setup') setLandingStep('setup');
+      else if (target === 'landing') setLandingStep('welcome');
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Track the visual viewport so the composer stays glued to the mobile keyboard
   useEffect(() => {
@@ -195,7 +334,15 @@ export function App() {
       setErrorBanner(null);
       setUnlockState(INITIAL_UNLOCK);
       setFriendsOpen(false);
+      setLeaveConfirmOpen(false);
       setQueuePosition(0);
+      setTalkAgainStatus('idle');
+      setTalkAgainInvited(false);
+      setTalkAgainExpiresAt(null);
+      if (screenRef.current !== 'chat') {
+        navStackRef.current.push('chat');
+        window.history.pushState({ uc: 'chat' }, '');
+      }
       soundEngine.playMatch();
     });
 
@@ -211,7 +358,15 @@ export function App() {
       setEndedReason(null);
       setErrorBanner(null);
       setFriendsOpen(false);
+      setLeaveConfirmOpen(false);
       setQueuePosition(0);
+      setTalkAgainStatus('idle');
+      setTalkAgainInvited(false);
+      setTalkAgainExpiresAt(null);
+      if (screenRef.current !== 'chat') {
+        navStackRef.current.push('chat');
+        window.history.pushState({ uc: 'chat' }, '');
+      }
     });
 
     socket.on('chat:resume_failed', () => {
@@ -263,9 +418,29 @@ export function App() {
         setChatPhase('ended');
         setPartnerTyping(false);
         setEndedReason(payload.reason);
+        setLeaveConfirmOpen(false);
+        setTalkAgainStatus('idle');
+        setTalkAgainInvited(false);
+        setTalkAgainExpiresAt(null);
         soundEngine.playEnd();
       },
     );
+
+    socket.on('chat:talk_again_status', (payload: TalkAgainStatusPayload) => {
+      setTalkAgainStatus(payload.status);
+      if (
+        payload.status === 'matched' ||
+        payload.status === 'expired' ||
+        payload.status === 'unavailable'
+      ) {
+        setTalkAgainInvited(false);
+      }
+    });
+
+    socket.on('chat:talk_again_invite', (payload: TalkAgainInvitePayload) => {
+      setTalkAgainInvited(true);
+      setTalkAgainExpiresAt(payload.expiresAt);
+    });
 
     socket.on('friend:unlock_state', (state: FriendUnlockState) => {
       setUnlockState(state);
@@ -351,6 +526,41 @@ export function App() {
     saveAgeConfirmed(ok);
   };
 
+  const leaveChatToLanding = useCallback(
+    (intent: 'leave-to-landing' | 'goto-setup' = 'leave-to-landing') => {
+      const steps = navStackRef.current.length - 1;
+      const current = screenRef.current;
+      setView('landing');
+      setLandingStep(intent === 'goto-setup' ? 'setup' : 'welcome');
+      setLeaveConfirmOpen(false);
+      setTalkAgainStatus('idle');
+      setTalkAgainInvited(false);
+      setTalkAgainExpiresAt(null);
+      if (current === 'chat' && steps > 0) {
+        pendingNavIntentRef.current = intent;
+        window.history.go(-steps);
+      } else if (current === 'chat') {
+        window.history.replaceState({ uc: intent === 'goto-setup' ? 'setup' : 'landing' }, '');
+        navStackRef.current = intent === 'goto-setup' ? ['landing', 'setup'] : ['landing'];
+      }
+    },
+    [],
+  );
+
+  const handleChangeStep = (step: 'welcome' | 'setup') => {
+    if (step === landingStep) return;
+    if (step === 'setup') {
+      setLandingStep('setup');
+      pushScreen('setup');
+      return;
+    }
+    if (navStackRef.current[navStackRef.current.length - 1] === 'setup') {
+      window.history.back();
+    } else {
+      setLandingStep('welcome');
+    }
+  };
+
   const startSearching = useCallback(() => {
     searchingRef.current = true;
     clearActiveRoomId();
@@ -361,6 +571,14 @@ export function App() {
     setEndedReason(null);
     setErrorBanner(null);
     setQueuePosition(0);
+    setLeaveConfirmOpen(false);
+    setTalkAgainStatus('idle');
+    setTalkAgainInvited(false);
+    setTalkAgainExpiresAt(null);
+    if (screenRef.current !== 'chat') {
+      navStackRef.current.push('chat');
+      window.history.pushState({ uc: 'chat' }, '');
+    }
     socketRef.current?.emit('queue:join', prefs);
   }, [prefs]);
 
@@ -368,31 +586,36 @@ export function App() {
     searchingRef.current = false;
     socketRef.current?.emit('queue:leave');
     setQueuePosition(0);
-    setView('landing');
-    setLandingStep('welcome');
+    leaveChatToLanding('leave-to-landing');
   };
 
   const handleEditPrefsFromQueue = () => {
     searchingRef.current = false;
     socketRef.current?.emit('queue:leave');
     setQueuePosition(0);
-    setView('landing');
-    setLandingStep('setup');
+    leaveChatToLanding('goto-setup');
   };
 
   const handleGoHome = () => {
+    if (viewRef.current === 'landing') {
+      if (landingStepRef.current === 'setup') {
+        if (navStackRef.current[navStackRef.current.length - 1] === 'setup') {
+          window.history.back();
+        } else {
+          setLandingStep('welcome');
+        }
+      }
+      return;
+    }
     searchingRef.current = false;
     clearActiveRoomId();
     setQueuePosition(0);
-    if (view === 'chat') {
-      if (chatPhase === 'searching') {
-        socketRef.current?.emit('queue:leave');
-      } else if (chatPhase === 'connected') {
-        socketRef.current?.emit('chat:next');
-      }
+    if (chatPhaseRef.current === 'searching') {
+      socketRef.current?.emit('queue:leave');
+    } else if (chatPhaseRef.current === 'connected') {
+      socketRef.current?.emit('chat:next');
     }
-    setView('landing');
-    setLandingStep('welcome');
+    leaveChatToLanding('leave-to-landing');
   };
 
   const handleNextChat = () => {
@@ -405,8 +628,35 @@ export function App() {
     setPartnerTyping(false);
     setEndedReason(null);
     setQueuePosition(0);
+    setLeaveConfirmOpen(false);
+    setTalkAgainStatus('idle');
+    setTalkAgainInvited(false);
+    setTalkAgainExpiresAt(null);
     socketRef.current?.emit('queue:join', prefs);
   };
+
+  const handleTalkAgain = useCallback(() => {
+    setTalkAgainStatus('waiting');
+    socketRef.current?.emit('chat:talk_again');
+  }, []);
+
+  const handleLeaveConfirmLeave = () => {
+    searchingRef.current = false;
+    clearActiveRoomId();
+    if (viewRef.current === 'chat' && chatPhaseRef.current === 'connected') {
+      socketRef.current?.emit('chat:next');
+    }
+    leaveChatToLanding('leave-to-landing');
+  };
+
+  const handleLeaveConfirmStay = () => {
+    setLeaveConfirmOpen(false);
+  };
+
+  const openLegal = useCallback((section: LegalSection) => {
+    setLegalSection(section);
+    setGuidelinesOpen(true);
+  }, []);
 
   const handleMarkSeen = useCallback((messageIds: string[]) => {
     if (messageIds.length === 0) return;
@@ -481,16 +731,8 @@ export function App() {
           : undefined
       }
     >
-      {/* Subtle Ambient Background Orbs */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div
-          className={`animate-aurora absolute -left-32 -top-32 h-96 w-96 rounded-full blur-[120px] ${themeStyle.orbA}`}
-        />
-        <div
-          className={`animate-aurora absolute -bottom-32 -right-32 h-[28rem] w-[28rem] rounded-full blur-[130px] ${themeStyle.orbB}`}
-          style={{ animationDelay: '-5s' }}
-        />
-      </div>
+      {/* Midnight Ink ambient backdrop */}
+      <AmbientBackground />
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         {(view === 'landing' || chatPhase === 'searching') && (
@@ -506,7 +748,7 @@ export function App() {
             friends={friends}
             presence={presence}
             onOpenFriends={() => setFriendsOpen(true)}
-            onOpenGuidelines={() => setGuidelinesOpen(true)}
+            onOpenGuidelines={() => openLegal('safety')}
             onGoHome={handleGoHome}
           />
         )}
@@ -527,14 +769,16 @@ export function App() {
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <LandingView
               step={landingStep}
-              onChangeStep={setLandingStep}
+              onChangeStep={handleChangeStep}
               stats={stats}
               prefs={prefs}
               onChangePrefs={handleChangePrefs}
               ageConfirmed={ageConfirmed}
               onToggleAgeConfirmed={handleToggleAgeConfirmed}
               onStartChat={startSearching}
-              onOpenGuidelines={() => setGuidelinesOpen(true)}
+              onOpenGuidelines={() => openLegal('safety')}
+              onOpenLegal={openLegal}
+              ads={siteConfig.ads}
               uiLang={uiLang}
               theme={theme}
             />
@@ -575,6 +819,15 @@ export function App() {
             onFindNew={startSearching}
             onOpenReport={() => setReportOpen(true)}
             onGoHome={handleGoHome}
+            features={siteConfig.features}
+            talkAgainStatus={talkAgainStatus}
+            talkAgainInvited={talkAgainInvited}
+            talkAgainExpiresAt={talkAgainExpiresAt}
+            onTalkAgain={handleTalkAgain}
+            onRequestLeave={() => setLeaveConfirmOpen(true)}
+            leaveConfirmOpen={leaveConfirmOpen}
+            onLeaveConfirm={handleLeaveConfirmLeave}
+            onLeaveStay={handleLeaveConfirmStay}
           />
         )}
       </div>
@@ -603,6 +856,7 @@ export function App() {
         open={guidelinesOpen}
         onClose={() => setGuidelinesOpen(false)}
         uiLang={uiLang}
+        initialSection={legalSection}
       />
 
       <InviteToast

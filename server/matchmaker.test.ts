@@ -292,3 +292,64 @@ test('changing a reaction replaces the previous emoji for that user', (t) => {
   assert.equal(afterRemove.reactions['😂'], undefined);
   assert.deepEqual(afterRemove.reactions['❤️'], ['peer_b']);
 });
+
+test('Bangladesh-only users only match other Bangladesh-only users', (t) => {
+  const { engine, roomEmits } = createHarness();
+  t.after(() => engine.dispose());
+  const a = new FakeSocket('sock_bd_a');
+  const b = new FakeSocket('sock_ww_b');
+  const c = new FakeSocket('sock_bd_c');
+  connect(engine, a, 'bd_anon_a', 'bd_peer_a');
+  connect(engine, b, 'ww_anon_b', 'ww_peer_b');
+  connect(engine, c, 'bd_anon_c', 'bd_peer_c');
+
+  a.trigger('queue:join', {
+    languagePref: 'any',
+    mood: 'chill',
+    interests: [],
+    regionPref: 'bd',
+  });
+  b.trigger('queue:join', {
+    languagePref: 'any',
+    mood: 'chill',
+    interests: [],
+    regionPref: 'worldwide',
+  });
+  assert.equal(emitsFor(roomEmits, 'sock_bd_a', 'match:found').length, 0);
+  assert.equal(emitsFor(roomEmits, 'sock_ww_b', 'match:found').length, 0);
+  assert.equal(engine.getStats().waitingInQueue, 2);
+
+  c.trigger('queue:join', {
+    languagePref: 'any',
+    mood: 'chill',
+    interests: [],
+    regionPref: 'bd',
+  });
+  assert.equal(emitsFor(roomEmits, 'sock_bd_a', 'match:found').length, 1);
+  assert.equal(emitsFor(roomEmits, 'sock_bd_c', 'match:found').length, 1);
+  assert.equal(emitsFor(roomEmits, 'sock_ww_b', 'match:found').length, 0);
+});
+
+test('chat:talk_again re-pairs both users only after both tap within the window', (t) => {
+  const { engine, roomEmits, a, b } = matchPair();
+  t.after(() => engine.dispose());
+
+  a.trigger('chat:next');
+  assert.equal(emitsFor(roomEmits, 'sock_b', 'chat:ended').length, 1);
+
+  a.trigger('chat:talk_again');
+  const waitingA = emitsFor(roomEmits, 'sock_a', 'chat:talk_again_status').at(-1)?.payload as {
+    status: string;
+  };
+  assert.equal(waitingA.status, 'waiting');
+  assert.equal(emitsFor(roomEmits, 'sock_a', 'match:found').length, 1);
+
+  b.trigger('chat:talk_again');
+  const matchedB = emitsFor(roomEmits, 'sock_b', 'chat:talk_again_status').at(-1)?.payload as {
+    status: string;
+  };
+  assert.equal(matchedB.status, 'matched');
+  assert.equal(emitsFor(roomEmits, 'sock_a', 'match:found').length, 2);
+  assert.equal(emitsFor(roomEmits, 'sock_b', 'match:found').length, 2);
+  assert.equal(engine.getStats().activeChats, 1);
+});
