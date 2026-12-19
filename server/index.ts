@@ -10,10 +10,12 @@ import type { AdminDashboardSnapshot } from '../shared/types';
 import { MatchmakerEngine } from './matchmaker';
 import {
   getAdminReports,
+  getAuditLog,
   getFlaggedUsers,
   getModerationStats,
   getSiteConfig,
   pruneModerationState,
+  recordAudit,
   releaseUser,
   resolveReport,
   setBan,
@@ -111,6 +113,10 @@ function buildAdminSnapshot(): AdminDashboardSnapshot {
     config: getSiteConfig(),
     reports: getAdminReports(),
     flaggedUsers: getFlaggedUsers(),
+    rooms: matchmaker.getAdminRooms(),
+    metrics: matchmaker.getAdminMetrics(),
+    auditLog: getAuditLog(),
+    system: matchmaker.getAdminSystemInfo(),
   };
 }
 
@@ -123,13 +129,33 @@ app.post('/api/admin/config', requireAdmin, (req, res) => {
     maintenanceMode: req.body?.maintenanceMode,
     announcement: req.body?.announcement,
   });
+  recordAudit(
+    'config_update',
+    `maintenance=${nextConfig.maintenanceMode ? 'ON' : 'OFF'}; announcement=${
+      nextConfig.announcement ? `"${nextConfig.announcement.slice(0, 60)}"` : 'cleared'
+    }`,
+  );
   io.emit('site:config', nextConfig);
   res.json(buildAdminSnapshot());
 });
 
 app.post('/api/admin/reports/:id/resolve', requireAdmin, (req, res) => {
-  resolveReport(String(req.params.id));
+  const reportId = String(req.params.id);
+  if (resolveReport(reportId)) {
+    recordAudit('report_resolved', `Report ${reportId} marked as resolved`);
+  }
   res.json(buildAdminSnapshot());
+});
+
+app.post('/api/admin/rooms/:id/end', requireAdmin, (req, res) => {
+  const roomId = String(req.params.id);
+  const ended = matchmaker.endRoomByAdmin(roomId);
+  if (ended) {
+    recordAudit('room_ended', `Admin ended chat room ${roomId}`);
+  }
+  res.status(ended ? 200 : 404).json(
+    ended ? buildAdminSnapshot() : { error: 'Room not found (it may have already ended).' },
+  );
 });
 
 app.post('/api/admin/users/:anonId/action', requireAdmin, (req, res) => {
@@ -144,6 +170,9 @@ app.post('/api/admin/users/:anonId/action', requireAdmin, (req, res) => {
     matchmaker.kickAnonUser(anonId);
   } else if (action === 'release') {
     releaseUser(anonId);
+  }
+  if (action) {
+    recordAudit('user_action', `${action} → ${anonId}`);
   }
   res.json(buildAdminSnapshot());
 });

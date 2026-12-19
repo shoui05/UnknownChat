@@ -112,10 +112,95 @@ export function App() {
   const blockedRef = useRef(blockedIds);
   const viewRef = useRef(view);
   const chatPhaseRef = useRef(chatPhase);
+  const backHandlerRef = useRef<(() => boolean) | null>(null);
+  const historyGuardRef = useRef(false);
+  const suppressPopRef = useRef(false);
+  const prevModalOpenRef = useRef(false);
+  const modalOpenRef = useRef({ friends: false, report: false, guidelines: false });
+  const handleGoHomeRef = useRef<() => void>(() => {});
+  const handleCancelSearchRef = useRef<() => void>(() => {});
   friendsRef.current = friends;
   blockedRef.current = blockedIds;
   viewRef.current = view;
   chatPhaseRef.current = chatPhase;
+  modalOpenRef.current = { friends: friendsOpen, report: reportOpen, guidelines: guidelinesOpen };
+
+  // Remove the chat history guard entry (used when leaving via UI buttons)
+  const disarmHistoryGuard = useCallback(() => {
+    if (historyGuardRef.current) {
+      historyGuardRef.current = false;
+      suppressPopRef.current = true;
+      window.history.back();
+    }
+  }, []);
+
+  // Push a history entry while inside a chat so the phone/browser back button
+  // can be intercepted (confirm warning instead of instantly losing the chat)
+  useEffect(() => {
+    if (view === 'chat' && !historyGuardRef.current) {
+      historyGuardRef.current = true;
+      window.history.pushState({ uc: 'chat' }, '');
+    }
+  }, [view]);
+
+  // Push a light guard entry whenever a modal/drawer is open so back closes it
+  useEffect(() => {
+    const anyModal = friendsOpen || reportOpen || guidelinesOpen;
+    if (anyModal && !prevModalOpenRef.current) {
+      prevModalOpenRef.current = true;
+      window.history.pushState({ uc: 'modal' }, '');
+    } else if (!anyModal && prevModalOpenRef.current) {
+      prevModalOpenRef.current = false;
+      const state = window.history.state as { uc?: string } | null;
+      if (state?.uc === 'modal') {
+        suppressPopRef.current = true;
+        window.history.back();
+      }
+    }
+  }, [friendsOpen, reportOpen, guidelinesOpen]);
+
+  // Global browser/phone back handling
+  useEffect(() => {
+    const rearmGuard = () => {
+      historyGuardRef.current = true;
+      window.history.pushState({ uc: 'chat' }, '');
+    };
+
+    const onPopState = () => {
+      if (suppressPopRef.current) {
+        suppressPopRef.current = false;
+        return;
+      }
+
+      const modals = modalOpenRef.current;
+      if (modals.report || modals.friends || modals.guidelines) {
+        if (modals.report) setReportOpen(false);
+        if (modals.friends) setFriendsOpen(false);
+        if (modals.guidelines) setGuidelinesOpen(false);
+        prevModalOpenRef.current = false;
+        return;
+      }
+
+      if (viewRef.current !== 'chat') return;
+
+      // Browser consumed our in-chat guard entry
+      historyGuardRef.current = false;
+      const phase = chatPhaseRef.current;
+
+      if (phase === 'connected') {
+        // First back press shows the "press again to leave" warning and re-arms the guard
+        const stayed = backHandlerRef.current?.() ?? false;
+        if (stayed) rearmGuard();
+      } else if (phase === 'searching') {
+        handleCancelSearchRef.current();
+      } else {
+        handleGoHomeRef.current();
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Track the visual viewport so the composer stays glued to the mobile keyboard
   useEffect(() => {
@@ -370,6 +455,7 @@ export function App() {
     setQueuePosition(0);
     setView('landing');
     setLandingStep('welcome');
+    disarmHistoryGuard();
   };
 
   const handleEditPrefsFromQueue = () => {
@@ -378,6 +464,7 @@ export function App() {
     setQueuePosition(0);
     setView('landing');
     setLandingStep('setup');
+    disarmHistoryGuard();
   };
 
   const handleGoHome = () => {
@@ -393,6 +480,7 @@ export function App() {
     }
     setView('landing');
     setLandingStep('welcome');
+    disarmHistoryGuard();
   };
 
   const handleNextChat = () => {
@@ -407,6 +495,9 @@ export function App() {
     setQueuePosition(0);
     socketRef.current?.emit('queue:join', prefs);
   };
+
+  handleGoHomeRef.current = handleGoHome;
+  handleCancelSearchRef.current = handleCancelSearch;
 
   const handleMarkSeen = useCallback((messageIds: string[]) => {
     if (messageIds.length === 0) return;
@@ -481,8 +572,9 @@ export function App() {
           : undefined
       }
     >
-      {/* Subtle Ambient Background Orbs */}
+      {/* Subtle Ambient Background Orbs + dotted grid */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="bg-dot-grid absolute inset-0 opacity-70" />
         <div
           className={`animate-aurora absolute -left-32 -top-32 h-96 w-96 rounded-full blur-[120px] ${themeStyle.orbA}`}
         />
@@ -575,6 +667,7 @@ export function App() {
             onFindNew={startSearching}
             onOpenReport={() => setReportOpen(true)}
             onGoHome={handleGoHome}
+            backHandlerRef={backHandlerRef}
           />
         )}
       </div>
