@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Check,
-  CheckCheck,
   Clock,
   CornerUpLeft,
   Dices,
@@ -533,7 +532,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-[#06070e]/70 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:px-4 sm:py-3">
           <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             {/* Brand mark as the stranger's avatar with a live status dot */}
-            <div className="relative h-10 w-10 shrink-0">
+            <div className="relative h-9 w-9 shrink-0 sm:h-10 sm:w-10">
               <BrandLogo className="h-full w-full rounded-2xl drop-shadow-[0_6px_16px_rgba(52,227,176,0.28)]" />
               <span
                 className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#06070e] ${
@@ -543,34 +542,59 @@ export const ChatView: React.FC<ChatViewProps> = ({
             </div>
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
+              {/* Row 1: title + live status right beside it */}
+              <div className="flex min-w-0 items-center gap-2">
                 <span className="uc-display truncate text-[15px] font-bold tracking-tight text-white sm:text-base">
-                  {matchInfo?.isFriendMatch
-                    ? copy.connectedFriendBanner
-                    : copy.connectedBanner}
+                  {matchInfo?.isFriendMatch ? copy.connectedFriendBanner : copy.connectedBanner}
+                </span>
+                <span
+                  aria-live="polite"
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-0.5 text-[10px] font-semibold sm:gap-1.5 sm:px-2 sm:text-[11px] ${
+                    phase !== 'connected'
+                      ? 'border-white/10 bg-white/[0.05] text-slate-400'
+                      : partnerTyping
+                        ? 'border-iris-400/30 bg-iris-400/10 text-iris-300'
+                        : 'border-mint-400/25 bg-mint-400/10 text-mint-300'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      phase !== 'connected'
+                        ? 'bg-slate-500'
+                        : partnerTyping
+                          ? 'animate-pulse bg-iris-400'
+                          : 'animate-pulse bg-mint-400'
+                    }`}
+                  />
+                  <span>
+                    {phase !== 'connected'
+                      ? copy.statusLeft
+                      : partnerTyping
+                        ? copy.statusTyping
+                        : copy.statusConnected}
+                  </span>
                 </span>
                 {partnerMoodObj && (
-                  <span className="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-xs text-slate-300 md:inline-flex">
+                  <span className="hidden shrink-0 rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-xs text-slate-300 lg:inline-flex">
                     {partnerMoodObj.emoji}{' '}
                     {uiLang === 'bn' ? partnerMoodObj.bn : partnerMoodObj.en}
                   </span>
                 )}
               </div>
 
-              <div className="mt-1 flex items-center gap-1.5 overflow-hidden text-xs text-slate-400">
-                <span
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-mint-400/20 bg-mint-400/10 px-2 py-0.5 text-[11px] font-semibold text-mint-300"
-                  title={`${stats.onlineUsers} ${copy.onlineNow}`}
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-mint-400 animate-pulse" />
-                  <span>{phase === 'connected' ? copy.matchStatusConnected : copy.matchStatusEnded}</span>
-                  <span className="text-mint-200/40">·</span>
-                  <span className="font-mono-code">{stats.onlineUsers}</span>
+              {/* Row 2: live online count */}
+              <div className="mt-1 flex min-w-0 items-center gap-2 text-[11px] text-slate-400 sm:text-xs">
+                <span className="inline-flex shrink-0 items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-mint-400" />
+                  <span className="font-mono-code font-semibold text-mint-300">
+                    {stats.onlineUsers}
+                  </span>
                   <span>{copy.onlineNow}</span>
                 </span>
                 {matchInfo && matchInfo.sharedInterests.length > 0 && (
-                  <>
-                    <span className="hidden shrink-0 sm:inline">{copy.sharedWithYou}</span>
+                  <span className="hidden min-w-0 items-center gap-1 md:flex">
+                    <span className="text-slate-600">·</span>
+                    <span className="shrink-0">{copy.sharedWithYou}</span>
                     {matchInfo.sharedInterests.slice(0, 2).map((tag) => (
                       <span
                         key={tag}
@@ -579,7 +603,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                         #{tag}
                       </span>
                     ))}
-                  </>
+                  </span>
                 )}
               </div>
             </div>
@@ -591,7 +615,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {phase === 'connected' && features.friendRequests && !matchInfo?.isFriendMatch && (
               <div>
                 {unlockState.becameFriends ? (
-                  <span className="inline-flex h-10 items-center gap-1 rounded-xl border border-mint-400/35 bg-mint-400/15 px-2.5 text-xs font-bold text-mint-300">
+                  <span className="inline-flex h-9 items-center gap-1 rounded-xl border border-mint-400/35 bg-mint-400/15 px-2 text-xs font-bold text-mint-300 sm:h-10 sm:px-2.5">
                     <Check className="h-4 w-4" />
                     <span className="hidden sm:inline">{copy.friendUnlocked}</span>
                   </span>
@@ -600,7 +624,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     type="button"
                     onClick={onRequestFriend}
                     disabled={unlockState.iRequested}
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-sm font-bold transition active:scale-95 ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2 text-sm font-bold transition active:scale-95 sm:h-10 sm:px-2.5 ${
                       unlockState.partnerRequested
                         ? 'animate-pulse border-amber-400/60 bg-amber-500/20 text-amber-200'
                         : unlockState.iRequested
@@ -641,7 +665,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 onClick={() => setCardsOpen((v) => !v)}
                 aria-expanded={cardsOpen}
                 aria-label={copy.cardsLabel}
-                className={`flex h-10 w-10 items-center justify-center rounded-xl border transition active:scale-95 ${
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 sm:h-10 sm:w-10 ${
                   cardsOpen
                     ? 'border-mint-400/40 bg-mint-400/15 text-mint-300'
                     : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
@@ -658,7 +682,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 type="button"
                 onClick={onOpenReport}
                 aria-label={copy.reportBtn}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-coral-400/40 hover:bg-coral-400/10 hover:text-coral-400 active:scale-95"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-coral-400/40 hover:bg-coral-400/10 hover:text-coral-400 active:scale-95 sm:h-10 sm:w-10"
                 title={copy.reportBtn}
               >
                 <ShieldAlert className="h-4 w-4" />
@@ -670,7 +694,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={onRequestLeave}
-                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-3 text-sm font-bold text-white transition hover:border-coral-400/35 hover:bg-coral-400/10 hover:text-coral-400 active:scale-95"
+                className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-2.5 text-sm font-bold text-white transition hover:border-coral-400/35 hover:bg-coral-400/10 hover:text-coral-400 active:scale-95 sm:h-10 sm:px-3"
                 title={copy.leaveBtn}
               >
                 <LogOut className="h-4 w-4" />
@@ -881,24 +905,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
                           <p className="whitespace-pre-wrap break-words">{msg.text}</p>
 
-                          <div
-                            className={`mt-1 flex items-center justify-end gap-1 text-xs ${
-                              isMe ? 'text-white/75' : 'text-slate-400'
-                            }`}
-                          >
-                            <span>
+                          {/* Timestamp stays hidden until the message is tapped */}
+                          {isActionOpen && (
+                            <div
+                              className={`mt-1 text-right font-mono-code text-[10px] leading-none ${
+                                isMe ? 'text-white/70' : 'text-slate-500'
+                              }`}
+                            >
                               {new Date(msg.timestamp).toLocaleTimeString([], {
                                 hour: '2-digit',
                                 minute: '2-digit',
                               })}
-                            </span>
-                            {isMe &&
-                              (msg.seenAt ? (
-                                <CheckCheck className="h-4 w-4 text-cyan-200" />
-                              ) : (
-                                <Check className="h-3.5 w-3.5 text-white/70" />
-                              ))}
-                          </div>
+                            </div>
+                          )}
                         </div>
 
                         {/* Desktop hover reply */}

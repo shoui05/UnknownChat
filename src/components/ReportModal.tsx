@@ -28,7 +28,7 @@ export const ReportModal: React.FC<ReportModalProps> = ({ open, onClose, onSubmi
 
   return (
     <div className="animate-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="animate-modal-in w-full max-w-md rounded-3xl border border-white/12 bg-slate-950 p-6 shadow-2xl">
+      <div className="animate-modal-in max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-3xl border border-white/12 bg-slate-950 p-5 shadow-2xl sm:p-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-rose-400">
             <ShieldAlert className="h-5 w-5" />

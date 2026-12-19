@@ -301,7 +301,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 </span>
               </div>
 
-              <h1 className="uc-display animate-fade-up anim-delay-2 mt-5 text-[2.35rem] font-extrabold leading-[1.04] text-white sm:text-6xl">
+              <h1 className="uc-display animate-fade-up anim-delay-2 mt-5 text-[2.1rem] font-extrabold leading-[1.06] text-white min-[400px]:text-[2.35rem] sm:text-6xl">
                 {copy.heroLine1}
                 <br />
                 <span className="bg-gradient-to-r from-mint-300 via-mint-400 to-iris-300 bg-clip-text text-transparent">
@@ -373,7 +373,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       {copy.onlineNow} · {copy.liveObserved}
                     </p>
                   </div>
-                  <div className="w-40 shrink-0 sm:w-48">
+                  <div className="w-28 shrink-0 sm:w-48">
                     <svg
                       viewBox="0 0 200 56"
                       preserveAspectRatio="none"
@@ -638,7 +638,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           {/* Region */}
           <div>
             <p className="uc-eyebrow">{copy.regionTitle}</p>
-            <div className="mt-2.5 grid grid-cols-2 gap-2.5">
+            <div className="mt-2.5 grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2">
               {(
                 [
                   {
@@ -662,7 +662,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onChangePrefs({ ...prefs, regionPref: opt.id })}
-                    className={`flex min-h-[72px] items-center gap-3 rounded-2xl border p-3.5 text-left transition ${
+                    className={`flex min-h-[64px] items-center gap-3 rounded-2xl border p-3 text-left transition sm:min-h-[72px] sm:p-3.5 ${
                       selected
                         ? `${themeStyle.accentSoft} shadow-[0_10px_30px_-18px_rgba(52,227,176,0.6)]`
                         : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:bg-white/[0.06]'
@@ -677,10 +677,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     >
                       <Icon className="h-4.5 w-4.5" />
                     </span>
-                    <span className="min-w-0">
+                    <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5 text-sm font-bold text-white">
                         {opt.label}
-                        {selected && <Check className="h-3.5 w-3.5" />}
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
                       </span>
                       <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">
                         {opt.desc}
@@ -694,27 +694,29 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
           {/* Interests */}
           <div className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex flex-wrap items-start justify-between gap-2.5 min-[480px]:flex-nowrap min-[480px]:items-center">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <span
                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${themeStyle.accentSoft}`}
                 >
                   <Sparkles className="h-4 w-4" />
                 </span>
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-sm font-bold text-white">
-                    {copy.matchByInterests}
-                    <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono-code text-[10px] text-slate-300">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold leading-tight text-white">
+                    <span>{copy.matchByInterests}</span>
+                    <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono-code text-[10px] font-medium text-slate-300">
                       {prefs.interests.length}/6
                     </span>
                   </p>
-                  <p className="truncate text-[11px] text-slate-400">{copy.matchByInterestsDesc}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-slate-400">
+                    {copy.matchByInterestsDesc}
+                  </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowInterests((v) => !v)}
-                className={`uc-btn h-9 shrink-0 px-3 text-xs ${
+                className={`uc-btn h-9 w-full shrink-0 whitespace-nowrap px-3 text-xs min-[480px]:w-auto ${
                   showInterests ? 'uc-btn-ghost' : `${themeStyle.accentSoft} border`
                 }`}
               >

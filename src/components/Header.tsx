@@ -65,11 +65,11 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-[#06070e]/80 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-2.5 sm:gap-3 sm:px-6">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-1 px-2.5 py-2.5 sm:gap-3 sm:px-6">
         {/* Brand */}
         <button
           onClick={onGoHome}
-          className="group flex min-w-0 items-center gap-2 text-left focus:outline-none sm:gap-2.5"
+          className="group flex min-w-0 items-center gap-1.5 text-left focus:outline-none sm:gap-2.5"
           title="UnknownChat BD"
         >
           <div className="relative h-9 w-9 shrink-0 transition group-hover:scale-105 sm:h-10 sm:w-10">
@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
           <button
             onClick={onToggleUiLang}
-            className="flex h-9 items-center rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-xs font-semibold text-slate-200 transition hover:border-mint-400/30 hover:bg-mint-400/10 hover:text-mint-200 active:scale-95 sm:px-3 sm:text-[13px]"
+            className="flex h-9 items-center rounded-xl border border-white/10 bg-white/[0.04] px-2 text-xs font-semibold text-slate-200 transition hover:border-mint-400/30 hover:bg-mint-400/10 hover:text-mint-200 active:scale-95 sm:px-3 sm:text-[13px]"
             title="Switch UI Language (English / বাংলা)"
           >
             {uiLang === 'en' ? 'বাংলা' : 'EN'}
@@ -183,7 +183,7 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Friends Drawer */}
           <button
             onClick={onOpenFriends}
-            className="relative flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-2.5 text-xs font-semibold text-slate-100 transition hover:border-mint-400/30 hover:bg-mint-400/10 active:scale-95 sm:px-3 sm:text-[13px]"
+            className="relative flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.06] px-2 text-xs font-semibold text-slate-100 transition hover:border-mint-400/30 hover:bg-mint-400/10 active:scale-95 sm:px-3 sm:text-[13px]"
             title={copy.friendsTitle}
           >
             <Users className="h-4 w-4" />

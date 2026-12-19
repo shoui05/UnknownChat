@@ -466,9 +466,9 @@ export const AdminDashboard: React.FC = () => {
 
   if (!unlocked) {
     return (
-      <div className="relative flex min-h-[100dvh] items-center justify-center bg-[#06070e] px-4 text-slate-100">
+      <div className="relative flex h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#06070e] px-4 py-6 text-slate-100">
         <AmbientBackground />
-        <div className="uc-panel animate-fade-up relative z-10 w-full max-w-md p-6 sm:p-8">
+        <div className="uc-panel animate-fade-up relative z-10 m-auto w-full max-w-md p-6 sm:p-8">
           <div className="flex items-center gap-3">
             <div className="animate-float-soft flex h-11 w-11 items-center justify-center rounded-xl border border-mint-400/30 bg-mint-400/10 text-mint-300">
               <ShieldCheck className="h-6 w-6" />
@@ -573,7 +573,7 @@ export const AdminDashboard: React.FC = () => {
   ];
 
   return (
-    <div className="relative min-h-[100dvh] bg-[#06070e] text-slate-100">
+    <div className="relative h-[100dvh] overflow-y-auto overflow-x-hidden bg-[#06070e] text-slate-100">
       <AmbientBackground />
       <div className="relative z-10 lg:flex">
         {sidebarOpen && (
