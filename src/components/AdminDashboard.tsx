@@ -8,18 +8,28 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Cpu,
+  History,
   Lock,
   LogOut,
   Megaphone,
   MessageSquare,
   Power,
+  Radio,
   RefreshCw,
   Save,
   ShieldAlert,
   ShieldCheck,
+  Square,
   Users,
+  Zap,
 } from 'lucide-react';
-import type { AdminDashboardSnapshot, ModerationReportSummary } from '../../shared/types';
+import type {
+  AdminDashboardSnapshot,
+  AdminMetricSample,
+  AdminRoomSummary,
+  ModerationReportSummary,
+} from '../../shared/types';
 
 const SECRET_STORAGE_KEY = 'uc_admin_secret_v1';
 
@@ -62,6 +72,132 @@ function formatRemaining(until: number, now: number): string | null {
     return `${h}h ${m}m`;
   }
   return `${totalMinutes}m`;
+}
+
+function formatUptime(totalSec: number): string {
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m ${totalSec % 60}s`;
+}
+
+function formatAge(createdAt: number, now: number): string {
+  const sec = Math.max(0, Math.floor((now - createdAt) / 1000));
+  if (sec < 60) return `${sec}s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m}m ${sec % 60}s`;
+  return `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+function formatTimeAgo(timestamp: number, now: number): string {
+  const sec = Math.max(0, Math.floor((now - timestamp) / 1000));
+  if (sec < 10) return 'just now';
+  if (sec < 60) return `${sec}s ago`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return formatClock(timestamp);
+}
+
+const CHART_W = 320;
+const CHART_H = 76;
+
+function buildLinePath(values: number[], max: number): string {
+  if (values.length === 0) return '';
+  const step = values.length > 1 ? CHART_W / (values.length - 1) : 0;
+  return values
+    .map((v, i) => {
+      const x = i * step;
+      const y = CHART_H - 4 - (v / max) * (CHART_H - 10);
+      return `${i === 0 ? 'M' : 'L'} ${x.toFixed(1)} ${y.toFixed(1)}`;
+    })
+    .join(' ');
+}
+
+function TrafficChart({ samples }: { samples: AdminMetricSample[] }) {
+  const safe = samples.slice(-90);
+  const online = safe.map((s) => s.online);
+  const chats = safe.map((s) => s.activeChats);
+  const queue = safe.map((s) => s.waiting);
+  const max = Math.max(1, ...online, ...chats, ...queue);
+  const onlinePath = buildLinePath(online, max);
+  const chatsPath = buildLinePath(chats, max);
+  const queuePath = buildLinePath(queue, max);
+  const areaPath =
+    online.length > 1 ? `${onlinePath} L ${CHART_W} ${CHART_H} L 0 ${CHART_H} Z` : '';
+
+  const latest = safe[safe.length - 1];
+  const peakOnline = Math.max(0, ...online);
+
+  return (
+    <div className="animate-fade-up rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <Activity className="h-4 w-4 text-emerald-300" />
+        <h2 className="text-base font-bold text-white">Traffic — last 15 minutes</h2>
+        <div className="ml-auto flex items-center gap-3 text-[11px] font-semibold text-slate-400">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-emerald-400" /> Online
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-cyan-400" /> Chats
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-sky-400" /> Queue
+          </span>
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-xl border border-white/[0.07] bg-slate-950/50 p-2">
+        {safe.length < 2 ? (
+          <p className="py-8 text-center text-xs text-slate-500">
+            Collecting traffic samples — chart appears after a few seconds.
+          </p>
+        ) : (
+          <svg
+            viewBox={`0 0 ${CHART_W} ${CHART_H}`}
+            preserveAspectRatio="none"
+            className="h-24 w-full overflow-visible"
+            role="img"
+            aria-label="Online users and active chats over time"
+          >
+            <defs>
+              <linearGradient id="ucOnlineFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#34d399" stopOpacity="0.32" />
+                <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <line x1="0" y1={CHART_H / 2} x2={CHART_W} y2={CHART_H / 2} stroke="rgba(148,163,184,0.12)" strokeWidth="1" strokeDasharray="3 4" />
+            {areaPath && <path d={areaPath} fill="url(#ucOnlineFill)" />}
+            <path d={queuePath} fill="none" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="2 3" vectorEffect="non-scaling-stroke" />
+            <path d={chatsPath} fill="none" stroke="#22d3ee" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+            <path d={onlinePath} fill="none" stroke="#34d399" strokeWidth="2.2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+        )}
+      </div>
+
+      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 py-1.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Now online</p>
+          <p className="font-mono-code text-lg font-extrabold text-emerald-300">
+            {latest?.online ?? 0}
+          </p>
+        </div>
+        <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 py-1.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Peak online</p>
+          <p className="font-mono-code text-lg font-extrabold text-white">{peakOnline}</p>
+        </div>
+        <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2 py-1.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Samples</p>
+          <p className="font-mono-code text-lg font-extrabold text-slate-300">
+            {safe.length}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export const AdminDashboard: React.FC = () => {
@@ -287,6 +423,24 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const handleEndRoom = async (roomId: string) => {
+    if (!secret) return;
+    setBusyKey(`room_${roomId}`);
+    try {
+      const next = await adminFetch<AdminDashboardSnapshot>(
+        `/api/admin/rooms/${encodeURIComponent(roomId)}/end`,
+        secret,
+        { method: 'POST' },
+      );
+      applySnapshot(next);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to end chat.');
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
   // ---------- Sign-in screen ----------
   if (!unlocked) {
     return (
@@ -440,6 +594,106 @@ export const AdminDashboard: React.FC = () => {
             </div>
           ))}
         </section>
+
+        <TrafficChart samples={data.metrics} />
+
+        <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {[
+            { label: 'Server uptime', value: formatUptime(data.system.uptimeSec), icon: Radio, tone: 'text-emerald-300' },
+            { label: 'Memory', value: `${data.system.memoryMb} MB`, icon: Cpu, tone: 'text-violet-300' },
+            { label: 'Messages / min', value: data.system.messagesLastMinute, icon: Zap, tone: 'text-cyan-300' },
+            { label: 'Messages total', value: data.system.totalMessages.toLocaleString(), icon: MessageSquare, tone: 'text-sky-300' },
+            { label: 'Runtime', value: data.system.nodeVersion, icon: Activity, tone: 'text-amber-300' },
+          ].map((item) => (
+            <div key={item.label} className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-400">
+                <item.icon className={`h-4 w-4 ${item.tone}`} /> {item.label}
+              </div>
+              <p className="mt-2 truncate font-mono-code text-lg font-bold text-white">{item.value}</p>
+            </div>
+          ))}
+        </section>
+
+        <div className="grid gap-4 lg:grid-cols-2">
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-cyan-300" />
+              <h2 className="text-base font-bold text-white">Active chats</h2>
+              <span className="ml-auto rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2.5 py-1 font-mono-code text-xs text-cyan-200">
+                {data.rooms.length} live
+              </span>
+            </div>
+            {data.rooms.length === 0 ? (
+              <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.02] p-5 text-center text-sm text-slate-400">
+                No active chats right now.
+              </p>
+            ) : (
+              <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
+                {data.rooms.map((room: AdminRoomSummary) => (
+                  <div key={room.id} className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-md border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-bold uppercase text-cyan-200">
+                        {room.isFriendMatch ? 'Friends' : 'Random'}
+                      </span>
+                      <span className="text-xs text-slate-400">{room.language === 'any' ? 'Any language' : room.language.toUpperCase()}</span>
+                      <span className="ml-auto font-mono-code text-xs text-slate-500">{formatAge(room.createdAt, now)}</span>
+                    </div>
+                    <div className="mt-2 flex min-w-0 items-center gap-2">
+                      <span className="min-w-0 flex-1 truncate font-mono-code text-xs text-slate-300" title={room.id}>
+                        {room.peerAnonIds[0]} <span className="text-slate-600">↔</span> {room.peerAnonIds[1]}
+                      </span>
+                      <span className="shrink-0 rounded-full bg-white/[0.06] px-2 py-1 text-[11px] text-slate-400">
+                        {room.messageCount} msgs
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleEndRoom(room.id)}
+                        disabled={busyKey === `room_${room.id}`}
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/20 active:scale-95 disabled:opacity-50"
+                        title="End this chat"
+                      >
+                        <Square className="h-3 w-3" />
+                        End
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
+            <div className="flex items-center gap-2">
+              <History className="h-4 w-4 text-violet-300" />
+              <h2 className="text-base font-bold text-white">Admin activity</h2>
+              <span className="ml-auto rounded-full border border-white/10 bg-white/[0.05] px-2.5 py-1 font-mono-code text-xs text-slate-400">
+                Recent actions
+              </span>
+            </div>
+            {data.auditLog.length === 0 ? (
+              <p className="mt-4 rounded-xl border border-white/10 bg-white/[0.02] p-5 text-center text-sm text-slate-400">
+                Admin actions will appear here.
+              </p>
+            ) : (
+              <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
+                {data.auditLog.map((entry) => (
+                  <div key={entry.id} className="flex items-start gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-300">
+                      <History className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="text-xs font-bold text-slate-200">{entry.action.replaceAll('_', ' ')}</span>
+                        <span className="text-[11px] text-slate-500">{formatTimeAgo(entry.at, now)}</span>
+                      </div>
+                      <p className="mt-1 break-words text-xs leading-relaxed text-slate-400">{entry.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
 
         {/* Site Controls */}
         <section className="animate-fade-up rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">

@@ -1,4 +1,5 @@
 import type {
+  AdminAuditEntry,
   ModerationReportSummary,
   ReportReason,
   SiteControlConfig,
@@ -20,6 +21,8 @@ export interface ModerationReportRecord extends ModerationReportSummary {
 const trustStore = new Map<string, TrustRecord>();
 const reportStore: ModerationReportRecord[] = [];
 const rateWindows = new Map<string, number[]>();
+const auditLog: AdminAuditEntry[] = [];
+const MAX_AUDIT_ENTRIES = 120;
 
 let siteConfig: SiteControlConfig = {
   maintenanceMode: false,
@@ -42,6 +45,22 @@ const EXPLICIT_OR_ABUSE_PATTERNS: RegExp[] = [
 ];
 
 const SPAM_REPEAT_REGEX = /(.)\1{14,}/;
+
+export function recordAudit(action: string, detail: string): void {
+  auditLog.unshift({
+    id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    at: Date.now(),
+    action,
+    detail: detail.slice(0, 200),
+  });
+  if (auditLog.length > MAX_AUDIT_ENTRIES) {
+    auditLog.length = MAX_AUDIT_ENTRIES;
+  }
+}
+
+export function getAuditLog(): AdminAuditEntry[] {
+  return auditLog.slice(0, 80);
+}
 
 export function getSiteConfig(): SiteControlConfig {
   return { ...siteConfig };

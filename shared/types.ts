@@ -126,6 +126,37 @@ export interface SiteControlConfig {
   announcement: string;
 }
 
+export interface AdminMetricSample {
+  t: number;
+  online: number;
+  activeChats: number;
+  waiting: number;
+}
+
+export interface AdminRoomSummary {
+  id: string;
+  createdAt: number;
+  messageCount: number;
+  isFriendMatch: boolean;
+  language: ChatLanguagePref;
+  peerAnonIds: [string, string];
+}
+
+export interface AdminAuditEntry {
+  id: string;
+  at: number;
+  action: string;
+  detail: string;
+}
+
+export interface AdminSystemInfo {
+  uptimeSec: number;
+  memoryMb: number;
+  nodeVersion: string;
+  totalMessages: number;
+  messagesLastMinute: number;
+}
+
 export interface AdminDashboardSnapshot {
   stats: LiveStats;
   moderation: {
@@ -143,4 +174,8 @@ export interface AdminDashboardSnapshot {
     quietZoneUntil: number;
     bannedUntil: number;
   }>;
+  rooms: AdminRoomSummary[];
+  metrics: AdminMetricSample[];
+  auditLog: AdminAuditEntry[];
+  system: AdminSystemInfo;
 }

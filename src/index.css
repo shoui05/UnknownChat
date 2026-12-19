@@ -327,6 +327,15 @@
   animation-delay: 0.5s;
 }
 
+/* Subtle dotted grid background (reference-style minimal canvas) */
+.bg-dot-grid {
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: center;
+  -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 45%, #000 35%, transparent 100%);
+}
+
 /* Swipe-to-reply rows: allow vertical scroll, capture horizontal swipes */
 .swipe-row {
   touch-action: pan-y;

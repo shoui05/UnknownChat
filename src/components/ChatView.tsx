@@ -59,6 +59,7 @@ interface ChatViewProps {
   onFindNew: () => void;
   onOpenReport: () => void;
   onGoHome: () => void;
+  backHandlerRef?: React.MutableRefObject<(() => boolean) | null>;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -88,6 +89,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onFindNew,
   onOpenReport,
   onGoHome,
+  backHandlerRef,
 }) => {
   const [inputText, setInputText] = useState('');
   const [replyTo, setReplyTo] = useState<WireMessage | null>(null);
@@ -230,11 +232,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     onNextChat();
   }, [confirmNext, onNextChat]);
 
-  // Back button: ask for a second press while chatting so nobody leaves by mistake
-  const handleBackClick = useCallback(() => {
+  // Back button: ask for a second press while chatting so nobody leaves by mistake.
+  // Returns true when the press was absorbed by the warning (user still in chat).
+  const handleBackClick = useCallback((): boolean => {
     if (phase !== 'connected') {
       onGoHome();
-      return;
+      return false;
     }
     if (nextConfirmTimerRef.current) window.clearTimeout(nextConfirmTimerRef.current);
     setConfirmNext(false);
@@ -244,12 +247,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
       leaveConfirmTimerRef.current = window.setTimeout(() => {
         setConfirmLeave(false);
       }, 3000);
-      return;
+      return true;
     }
     if (leaveConfirmTimerRef.current) window.clearTimeout(leaveConfirmTimerRef.current);
     setConfirmLeave(false);
     onGoHome();
+    return false;
   }, [confirmLeave, onGoHome, phase]);
+
+  // Expose the guarded back handler for the browser / phone back button
+  useEffect(() => {
+    if (!backHandlerRef) return;
+    backHandlerRef.current = handleBackClick;
+    return () => {
+      if (backHandlerRef.current === handleBackClick) {
+        backHandlerRef.current = null;
+      }
+    };
+  }, [backHandlerRef, handleBackClick]);
 
   // Clear confirm timers on unmount
   useEffect(() => {
@@ -483,13 +498,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const progressPct = Math.min(100, Math.round((unlockState.totalMessages / 10) * 100));
 
   return (
-    <main className="mx-auto flex min-h-0 w-full max-w-4xl flex-1 flex-col overflow-hidden sm:px-5 sm:py-3">
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden border-white/12 bg-slate-900/65 shadow-2xl backdrop-blur-2xl sm:rounded-3xl sm:border">
-        {/* Top Chat Bar */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] bg-slate-950/60 px-3 pt-[max(0.65rem,env(safe-area-inset-top))] pb-2.5 sm:px-4 sm:py-3">
+    <main className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col overflow-hidden px-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-4 sm:py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* Top Chat Bar (floating pill) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-slate-900/75 px-2.5 py-1.5 shadow-[0_8px_30px_rgba(0,0,0,0.25)] backdrop-blur-xl sm:rounded-full sm:px-3">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             {/* Brand mark as the stranger's avatar with a live status dot */}
-            <div className="relative h-10 w-10 shrink-0">
+            <div className="relative h-9 w-9 shrink-0">
               <BrandLogo className="h-full w-full rounded-2xl drop-shadow-[0_4px_14px_rgba(16,185,129,0.3)]" />
               <span
                 className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-slate-950 ${
@@ -545,7 +560,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {phase === 'connected' && !matchInfo?.isFriendMatch && (
               <div>
                 {unlockState.becameFriends ? (
-                  <span className="inline-flex h-10 items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-bold text-emerald-300">
+                  <span className="inline-flex h-9 items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-xs font-bold text-emerald-300">
                     <Check className="h-4 w-4" />
                     <span className="hidden sm:inline">{copy.friendUnlocked}</span>
                   </span>
@@ -554,7 +569,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                     type="button"
                     onClick={onRequestFriend}
                     disabled={unlockState.iRequested}
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-2.5 text-sm font-bold transition active:scale-95 ${
+                    className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-sm font-bold transition active:scale-95 ${
                       unlockState.partnerRequested
                         ? 'animate-pulse border-amber-400/60 bg-amber-500/20 text-amber-200'
                         : unlockState.iRequested
@@ -594,7 +609,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 type="button"
                 onClick={() => setCardsOpen((v) => !v)}
                 aria-expanded={cardsOpen}
-                className={`flex h-10 w-10 items-center justify-center rounded-xl border transition active:scale-95 ${
+                className={`flex h-9 w-9 items-center justify-center rounded-full border transition active:scale-95 ${
                   cardsOpen
                     ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
                     : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/[0.1] hover:text-white'
@@ -610,7 +625,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
               <button
                 type="button"
                 onClick={onOpenReport}
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 active:scale-95"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-slate-300 transition hover:border-rose-500/30 hover:bg-rose-500/10 hover:text-rose-300 active:scale-95"
                 title={copy.reportBtn}
               >
                 <ShieldAlert className="h-4 w-4" />
@@ -621,8 +636,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
             {phase === 'connected' && (
               <button
                 type="button"
-                onClick={handleBackClick}
-                className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition active:scale-95 ${
+                onClick={() => {
+                  handleBackClick();
+                }}
+                className={`flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3.5 text-sm font-bold transition active:scale-95 ${
                   confirmLeave
                     ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
                     : 'border-white/15 bg-white/[0.09] text-white hover:bg-white/[0.15]'
@@ -638,7 +655,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Back-press confirmation bar */}
         {confirmLeave && phase === 'connected' && (
-          <div className="animate-fade-in flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-200">
+          <div className="animate-fade-up mx-auto mt-2 flex w-full max-w-lg shrink-0 items-center justify-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-200">
             <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
             <span>{copy.backConfirmHint}</span>
           </div>
@@ -646,7 +663,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Error / Moderation Alert Banner */}
         {errorBanner && (
-          <div className="animate-fade-in flex shrink-0 items-center gap-2 border-b border-rose-500/30 bg-rose-500/15 px-4 py-2.5 text-sm font-medium text-rose-200">
+          <div className="animate-fade-in mx-auto mt-2 flex w-full max-w-lg shrink-0 items-center gap-2 rounded-full border border-rose-500/30 bg-rose-500/15 px-4 py-2 text-sm font-medium text-rose-200">
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
             <span>{errorBanner}</span>
           </div>
@@ -656,29 +673,34 @@ export const ChatView: React.FC<ChatViewProps> = ({
         <div
           ref={messagesContainerRef}
           onClick={() => setActiveActionMsgId(null)}
-          className="no-scrollbar relative min-h-0 flex-1 overscroll-contain overflow-y-auto px-3 py-3.5 sm:px-5 sm:py-4"
+          className="no-scrollbar relative min-h-0 flex-1 overscroll-contain overflow-y-auto px-1 py-3 sm:px-2 sm:py-4"
         >
-          {/* Icebreaker welcome hint */}
+          {/* System intro + Icebreaker welcome hint */}
           {matchInfo && messages.length === 0 && (
-            <div className="animate-fade-up mx-auto my-4 max-w-md rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-center">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                {copy.icebreakerTip}
+            <div className="animate-fade-up mx-auto my-3 flex max-w-md flex-col items-center gap-3">
+              <p className="text-center text-xs font-medium text-slate-500 sm:text-sm">
+                {copy.chatIntroLine}
               </p>
-              <p className="mt-2 text-sm font-medium text-slate-200 sm:text-base">
-                “{matchInfo.icebreakerSuggestion}”
-              </p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSendMessage(matchInfo.icebreakerSuggestion);
-                }}
-                className={`mt-3 inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-semibold transition active:scale-95 ${themeStyle.accentSoft}`}
-              >
-                <Send className="h-4 w-4" />
-                <span>{copy.sendIcebreaker}</span>
-              </button>
-              <p className="mt-3 text-xs text-slate-500 sm:hidden">{copy.swipeHint}</p>
+              <div className="w-full rounded-2xl border border-white/[0.08] bg-slate-900/50 p-3.5 text-center backdrop-blur-xl">
+                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                  {copy.icebreakerTip}
+                </p>
+                <p className="mt-1.5 text-sm font-medium leading-relaxed text-slate-200">
+                  “{matchInfo.icebreakerSuggestion}”
+                </p>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSendMessage(matchInfo.icebreakerSuggestion);
+                  }}
+                  className={`mt-3 inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-sm font-semibold transition active:scale-95 ${themeStyle.accentSoft}`}
+                >
+                  <Send className="h-4 w-4" />
+                  <span>{copy.sendIcebreaker}</span>
+                </button>
+                <p className="mt-2.5 text-xs text-slate-500 sm:hidden">{copy.swipeHint}</p>
+              </div>
             </div>
           )}
 
@@ -995,32 +1017,40 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            {/* Chat Ended Banner */}
+            {/* Chat Ended Card */}
             {phase === 'ended' && (
-              <div className="animate-modal-in mx-auto my-4 max-w-md rounded-2xl border border-white/12 bg-slate-950/75 p-5 text-center shadow-xl">
-                <p className="text-sm font-medium text-slate-200 sm:text-base">
+              <div className="animate-modal-in mx-auto my-4 w-full max-w-sm">
+                <p className="mb-3 text-center text-sm font-semibold text-rose-400">
                   {endedReason === 'reported'
-                    ? copy.endedReported
+                    ? copy.endedReportedShort
                     : endedReason === 'you_left'
-                      ? copy.endedYou
-                      : copy.endedPartner}
+                      ? copy.endedYouShort
+                      : copy.endedLeftShort}
                 </p>
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={onFindNew}
-                    className={`inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-gradient-to-r px-5 py-2.5 text-sm font-extrabold shadow-lg transition active:scale-95 ${themeStyle.accentBtn}`}
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    <span>{copy.newMatch}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onGoHome}
-                    className="min-h-[46px] rounded-xl border border-white/12 bg-white/[0.05] px-5 py-2.5 text-sm font-semibold text-slate-300 transition hover:bg-white/[0.1] hover:text-white active:scale-95"
-                  >
-                    {copy.backHome}
-                  </button>
+                <div className="rounded-3xl border border-white/[0.1] bg-slate-900/85 p-5 text-center shadow-2xl backdrop-blur-xl">
+                  <h3 className="text-balance text-base font-extrabold text-white">
+                    {copy.endedHeadline}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                    {copy.endedErasedNote}
+                  </p>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={onGoHome}
+                      className="min-h-[46px] rounded-full border border-white/10 bg-white/[0.05] px-4 text-sm font-bold text-slate-200 transition hover:bg-white/[0.1] active:scale-95"
+                    >
+                      {copy.backHome}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onFindNew}
+                      className={`flex min-h-[46px] items-center justify-center gap-1.5 rounded-full bg-gradient-to-r px-4 text-sm font-extrabold shadow-lg transition active:scale-95 ${themeStyle.accentBtn}`}
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      <span>{copy.newMatch}</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )}
@@ -1029,7 +1059,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
         {/* Bottom Composer Area (Pinned cleanly above mobile keyboard) */}
         {phase === 'connected' && (
-          <div className="shrink-0 border-t border-white/[0.08] bg-slate-950/70 px-2.5 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-2.5">
+          <div className="shrink-0 pt-2 pb-[max(0.35rem,env(safe-area-inset-bottom))]">
             {replyTo && (
               <div className="animate-fade-up mb-2 flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-sm text-slate-300">
                 <div className="flex items-center gap-2 truncate">
@@ -1091,24 +1121,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
               </div>
             )}
 
-            {/* Input Form */}
-            <form onSubmit={handleSubmit} className="flex items-center gap-2">
+            {/* Input Form (floating pill) */}
+            <form
+              onSubmit={handleSubmit}
+              className="flex items-center gap-1 rounded-full border border-white/[0.1] bg-slate-900/85 p-1.5 shadow-[0_10px_36px_rgba(0,0,0,0.4)] backdrop-blur-xl focus-within:border-white/25 sm:gap-1.5"
+            >
               <button
                 type="button"
-                onClick={handleNextClick}
-                className={`flex h-12 shrink-0 items-center justify-center gap-1.5 rounded-2xl border font-bold transition active:scale-95 ${
+                onClick={() => {
+                  handleNextClick();
+                }}
+                className={`flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-extrabold transition active:scale-95 ${
                   confirmNext
-                    ? 'border-amber-400/60 bg-amber-500/20 px-3 text-amber-200'
-                    : 'w-12 border-white/12 bg-white/[0.05] text-slate-300 hover:border-white/25 hover:text-white sm:w-auto sm:px-3.5'
+                    ? 'bg-amber-400 text-slate-950'
+                    : 'bg-white text-slate-950 hover:bg-slate-200'
                 }`}
                 title={copy.nextTooltip}
               >
-                <SkipForward className="h-5 w-5" />
-                {confirmNext ? (
-                  <span className="text-sm">{copy.nextConfirm}</span>
-                ) : (
-                  <span className="hidden text-sm sm:inline">{copy.nextBtn}</span>
-                )}
+                <SkipForward className="h-4 w-4" />
+                <span>{confirmNext ? copy.nextConfirm : copy.nextBtn}</span>
               </button>
               <input
                 ref={inputRef}
@@ -1120,12 +1151,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 maxLength={1000}
                 enterKeyHint="send"
                 autoComplete="off"
-                className={`min-h-[48px] min-w-0 flex-1 rounded-2xl border border-white/12 bg-slate-900/90 px-4 py-2.5 text-base text-white placeholder-slate-500 focus:border-white/25 focus:outline-none focus:ring-2 ${themeStyle.ring}`}
+                className="min-h-[44px] min-w-0 flex-1 bg-transparent px-2.5 text-base text-white placeholder-slate-500 focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={!inputText.trim()}
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-r shadow-md transition active:scale-95 disabled:opacity-40 ${themeStyle.accentBtn}`}
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-r shadow-md transition active:scale-95 disabled:opacity-40 ${themeStyle.accentBtn}`}
                 title={copy.sendBtnTitle}
               >
                 <Send className="h-5 w-5" />
