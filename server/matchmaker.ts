@@ -1,8 +1,5 @@
 import type { Server, Socket } from 'socket.io';
 import type {
-  AdminMetricSample,
-  AdminRoomSummary,
-  AdminSystemInfo,
   ChatResumedPayload,
   FriendPresenceMap,
   FriendPresenceStatus,
@@ -61,7 +58,6 @@ interface ChatRoom {
   msgCountByPeerId: Map<string, number>;
   friendRequests: Set<string>; // socketIds
   becameFriends: boolean;
-  createdAt: number;
 }
 
 interface PendingInvite {
@@ -86,13 +82,8 @@ export class MatchmakerEngine {
   private disconnectTimers = new Map<string, NodeJS.Timeout>(); // `${roomId}:${slot}`
   private queueSweepInterval: NodeJS.Timeout;
   private statsInterval: NodeJS.Timeout;
-  private metricsInterval: NodeJS.Timeout;
   private onReportCallback?: (report: ModerationReportRecord) => void;
   private disconnectGraceMs: number;
-  private startedAt = Date.now();
-  private totalMessages = 0;
-  private messageTimestamps: number[] = [];
-  private metricSamples: AdminMetricSample[] = [];
 
   constructor(
     io: Server,
@@ -111,57 +102,6 @@ export class MatchmakerEngine {
     this.statsInterval = setInterval(() => {
       this.broadcastStats();
     }, 4000);
-
-    // In-memory traffic history for the admin dashboard (last ~15 minutes)
-    const sampleMetrics = () => {
-      const stats = this.getStats();
-      this.metricSamples.push({
-        t: Date.now(),
-        online: stats.onlineUsers,
-        activeChats: stats.activeChats,
-        waiting: stats.waitingInQueue,
-      });
-      if (this.metricSamples.length > 90) {
-        this.metricSamples.splice(0, this.metricSamples.length - 90);
-      }
-    };
-    sampleMetrics();
-    this.metricsInterval = setInterval(sampleMetrics, 10000);
-    this.metricsInterval.unref();
-  }
-
-  public getAdminMetrics(): AdminMetricSample[] {
-    return this.metricSamples;
-  }
-
-  public getAdminRooms(): AdminRoomSummary[] {
-    return [...this.rooms.values()].map((room) => ({
-      id: room.id,
-      createdAt: room.createdAt,
-      messageCount: room.messages.length,
-      isFriendMatch: room.isFriendMatch,
-      language: room.languagePref,
-      peerAnonIds: [room.peerInfoA.anonId, room.peerInfoB.anonId] as [string, string],
-    }));
-  }
-
-  public getAdminSystemInfo(): AdminSystemInfo {
-    const now = Date.now();
-    this.messageTimestamps = this.messageTimestamps.filter((t) => now - t < 60000);
-    return {
-      uptimeSec: Math.floor((now - this.startedAt) / 1000),
-      memoryMb: Math.round(process.memoryUsage().rss / 1048576),
-      nodeVersion: process.version,
-      totalMessages: this.totalMessages,
-      messagesLastMinute: this.messageTimestamps.length,
-    };
-  }
-
-  public endRoomByAdmin(roomId: string): boolean {
-    if (!this.rooms.has(roomId)) return false;
-    this.endRoom(roomId, null, 'reported', true);
-    this.broadcastStats();
-    return true;
   }
 
   public kickAnonUser(anonId: string): void {
@@ -183,7 +123,6 @@ export class MatchmakerEngine {
   public dispose(): void {
     clearInterval(this.queueSweepInterval);
     clearInterval(this.statsInterval);
-    clearInterval(this.metricsInterval);
     for (const invite of this.pendingInvites.values()) {
       clearTimeout(invite.timer);
     }
@@ -450,8 +389,6 @@ export class MatchmakerEngine {
 
       const prevCount = room.msgCountByPeerId.get(session.peerId) || 0;
       room.msgCountByPeerId.set(session.peerId, prevCount + 1);
-      this.totalMessages += 1;
-      this.messageTimestamps.push(msg.timestamp);
 
       this.emitToRoom(room, 'chat:message', msg);
       this.broadcastFriendUnlockState(room);
@@ -990,7 +927,6 @@ export class MatchmakerEngine {
       msgCountByPeerId: new Map(),
       friendRequests: new Set(),
       becameFriends: isFriendMatch,
-      createdAt: Date.now(),
     };
 
     a.roomId = roomId;
@@ -1033,7 +969,7 @@ export class MatchmakerEngine {
 
   private endRoom(
     roomId: string,
-    initiatorSocketId: string | null,
+    initiatorSocketId: string,
     reason: 'you_left' | 'reported' | 'disconnected',
     notifyInitiator = true,
   ): void {
@@ -1070,35 +1006,25 @@ export class MatchmakerEngine {
     this.rooms.delete(roomId);
 
     if (sessionA) {
-      const isInitiator = initiatorSocketId !== null && sessionA.socketId === initiatorSocketId;
+      const isInitiator = sessionA.socketId === initiatorSocketId;
       if (notifyInitiator || !isInitiator) {
-        const msgReason =
-          initiatorSocketId === null
-            ? reason === 'disconnected'
-              ? 'disconnected'
-              : 'reported'
-            : isInitiator
-              ? reason
-              : reason === 'disconnected'
-                ? 'disconnected'
-                : 'partner_left';
+        const msgReason = isInitiator
+          ? reason
+          : reason === 'disconnected'
+            ? 'disconnected'
+            : 'partner_left';
         this.io.to(sessionA.socketId).emit('chat:ended', { reason: msgReason });
       }
       this.notifyFriendsOfPresence(sessionA.anonId);
     }
     if (sessionB) {
-      const isInitiator = initiatorSocketId !== null && sessionB.socketId === initiatorSocketId;
+      const isInitiator = sessionB.socketId === initiatorSocketId;
       if (notifyInitiator || !isInitiator) {
-        const msgReason =
-          initiatorSocketId === null
-            ? reason === 'disconnected'
-              ? 'disconnected'
-              : 'reported'
-            : isInitiator
-              ? reason
-              : reason === 'disconnected'
-                ? 'disconnected'
-                : 'partner_left';
+        const msgReason = isInitiator
+          ? reason
+          : reason === 'disconnected'
+            ? 'disconnected'
+            : 'partner_left';
         this.io.to(sessionB.socketId).emit('chat:ended', { reason: msgReason });
       }
       this.notifyFriendsOfPresence(sessionB.anonId);
