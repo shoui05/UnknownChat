@@ -12,7 +12,13 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { MOODS, THEME_CONFIG, getCopy } from '../lib/i18n';
-import { PRESET_INTERESTS } from '../../shared/types';
+import {
+  PRESET_INTERESTS,
+  type LiveStats,
+  type MatchPreferences,
+  type ThemeId,
+  type UiLanguage,
+} from '../../shared/types';
 
 interface LandingViewProps {
   step: 'welcome' | 'setup';
@@ -198,8 +204,11 @@ export const LandingView: React.FC<LandingViewProps> = ({
             <section className="mt-3 rounded-2xl border border-white/[0.08] bg-slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
               <p className="text-sm font-bold text-slate-200">{copy.whoMeet}</p>
               <div className="mt-2.5 grid grid-cols-3 gap-2">
-                {['any', 'bn', 'en'].map((lang) => {
-                  const langMap: Record<string, { icon: string; labelKey: string }> = {
+                {(['any', 'bn', 'en'] as const).map((lang) => {
+                  const langMap: Record<
+                    string,
+                    { icon: string; labelKey: 'langAny' | 'langBn' | 'langEn' }
+                  > = {
                     any: { icon: '🌍', labelKey: 'langAny' },
                     bn: { icon: '🇧🇩', labelKey: 'langBn' },
                     en: { icon: '🇬🇧', labelKey: 'langEn' },
@@ -303,7 +312,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                           <span>{tag}</span>
                           <X className="h-3 w-3" />
                         </button>
-                      ))
+                      ))}
                   </div>
 
                   {prefs.interests.length < 6 && (
@@ -326,9 +335,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
                   )}
                 </div>
               )}
+            </div>
 
               {/* Vibe */}
-              <section className="mt-3 rounded-2xl border border-white/[0.08] bg-s slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
+              <section className="mt-3 rounded-2xl border border-white/[0.08] bg-slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
                 <div className="flex items-center gap-1.5 text-sm font-bold text-slate-200">
                   <Globe2 className="h-4 w-4 text-slate-400" />
                   <span>{copy.vibeLabel}</span>
@@ -432,11 +442,14 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
 
         {/* Who do you want to meet */}
-        <section className="mt-3 rounded-2xl border border-white/[0.08] bg-s slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
+        <section className="mt-3 rounded-2xl border border-white/[0.08] bg-slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
           <p className="text-sm font-bold text-slate-200">{copy.whoMeet}</p>
           <div className="mt-2.5 grid grid-cols-3 gap-2">
-            {['any', 'bn', 'en'].map((lang) => {
-              const langMap: Record<string, { icon: string; labelKey: string }> = {
+            {(['any', 'bn', 'en'] as const).map((lang) => {
+              const langMap: Record<
+                string,
+                { icon: string; labelKey: 'langAny' | 'langBn' | 'langEn' }
+              > = {
                 any: { icon: '🌍', labelKey: 'langAny' },
                 bn: { icon: '🇧🇩', labelKey: 'langBn' },
                 en: { icon: '🇬🇧', labelKey: 'langEn' },
@@ -540,7 +553,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                       <span>{tag}</span>
                       <X className="h-3 w-3" />
                     </button>
-                  ))
+                  ))}
               </div>
 
               {prefs.interests.length < 6 && (
@@ -563,9 +576,10 @@ export const LandingView: React.FC<LandingViewProps> = ({
               )}
             </div>
           )}
+        </div>
 
           {/* Vibe */}
-          <section className="mt-3 rounded-2xl border border-white/[0.08] bg-s slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
+          <section className="mt-3 rounded-2xl border border-white/[0.08] bg-slate-900/60 p-3.5 backdrop-blur-xl sm:p-4">
             <div className="flex items-center gap-1.5 text-sm font-bold text-slate-200">
               <Globe2 className="h-4 w-4 text-slate-400" />
               <span>{copy.vibeLabel}</span>
