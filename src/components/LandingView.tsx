@@ -93,6 +93,8 @@ export const LandingView: React.FC<LandingViewProps> = ({
   const [pulseHistory, setPulseHistory] = useState<number[]>([stats.onlineUsers]);
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetRef = useRef<string | null>(null);
+  const ageSectionRef = useRef<HTMLDivElement | null>(null);
+  const captchaSectionRef = useRef<HTMLDivElement | null>(null);
 
   const copy = getCopy(uiLang);
   const themeStyle = THEME_CONFIG[theme];
@@ -210,12 +212,16 @@ export const LandingView: React.FC<LandingViewProps> = ({
     if (!ageConfirmed) {
       setAgeError(true);
       ok = false;
+      ageSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     } else {
       setAgeError(false);
     }
     if (!captchaVerified) {
       setCaptchaError(true);
       ok = false;
+      if (ageConfirmed) {
+        captchaSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     }
     if (!ok) return;
     onStartChat();
@@ -614,31 +620,31 @@ export const LandingView: React.FC<LandingViewProps> = ({
   /* Setup — "Before you start" (chat setup only, no guidelines dump)    */
   /* ------------------------------------------------------------------ */
   return (
-    <main className="flex w-full flex-1 flex-col px-3 pb-6 pt-4 sm:px-5 sm:pt-6">
+    <main className="flex w-full flex-1 flex-col px-3 pb-4 pt-3 sm:px-5 sm:pb-6 sm:pt-6">
       <div className="animate-fade-up mx-auto w-full max-w-2xl">
-        <div className="mb-4 flex items-center gap-3">
+        <div className="mb-3 flex items-center gap-2.5 sm:mb-4 sm:gap-3">
           <button
             type="button"
             onClick={() => onChangeStep('welcome')}
-            className="uc-btn uc-btn-ghost h-10 w-10 shrink-0 !p-0"
+            className="uc-btn uc-btn-ghost h-9 w-9 shrink-0 !p-0 sm:h-10 sm:w-10"
             aria-label={copy.backBtn}
           >
             <ArrowLeft className="h-4.5 w-4.5" />
           </button>
           <div className="min-w-0 flex-1">
-            <h2 className="uc-display text-xl font-extrabold text-white sm:text-2xl">
+            <h2 className="uc-display text-lg font-extrabold text-white sm:text-2xl">
               {copy.setupTitle}
             </h2>
-            <p className="text-xs text-slate-400 sm:text-sm">{copy.setupSub}</p>
+            <p className="text-[11px] text-slate-400 sm:text-sm">{copy.setupSub}</p>
           </div>
           <BrandLogo className="hidden h-10 w-10 shrink-0 sm:block" />
         </div>
 
-        <div className="uc-panel p-4 sm:p-6">
+        <div className="uc-panel p-3.5 sm:p-6">
           {/* Region */}
           <div>
             <p className="uc-eyebrow">{copy.regionTitle}</p>
-            <div className="mt-2.5 grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2">
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-2.5 sm:gap-2.5">
               {(
                 [
                   {
@@ -662,27 +668,27 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => onChangePrefs({ ...prefs, regionPref: opt.id })}
-                    className={`flex min-h-[64px] items-center gap-3 rounded-2xl border p-3 text-left transition sm:min-h-[72px] sm:p-3.5 ${
+                    className={`flex min-h-[62px] items-center gap-2 rounded-2xl border p-2.5 text-left transition sm:min-h-[72px] sm:gap-3 sm:p-3.5 ${
                       selected
                         ? `${themeStyle.accentSoft} shadow-[0_10px_30px_-18px_rgba(52,227,176,0.6)]`
                         : 'border-white/10 bg-white/[0.03] text-slate-300 hover:border-white/20 hover:bg-white/[0.06]'
                     }`}
                   >
                     <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${
+                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border sm:h-9 sm:w-9 ${
                         selected
                           ? 'border-white/15 bg-white/10 text-white'
                           : 'border-white/10 bg-white/[0.04] text-slate-300'
                       }`}
                     >
-                      <Icon className="h-4.5 w-4.5" />
+                      <Icon className="h-4 w-4 sm:h-4.5 sm:w-4.5" />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-1.5 text-sm font-bold text-white">
+                      <span className="flex items-center gap-1 text-[13px] font-bold leading-tight text-white sm:gap-1.5 sm:text-sm">
                         {opt.label}
-                        {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                        {selected && <Check className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />}
                       </span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">
+                      <span className="mt-0.5 block text-[10px] leading-snug text-slate-400 sm:text-[11px]">
                         {opt.desc}
                       </span>
                     </span>
@@ -693,7 +699,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
 
           {/* Interests */}
-          <div className="mt-4 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3.5">
+          <div className="mt-3 rounded-2xl border border-white/[0.08] bg-white/[0.025] p-3 sm:mt-4 sm:p-3.5">
             <div className="flex flex-wrap items-start justify-between gap-2.5 min-[480px]:flex-nowrap min-[480px]:items-center">
               <div className="flex min-w-0 flex-1 items-start gap-2.5">
                 <span
@@ -815,7 +821,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
 
           {/* Language + mood */}
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="mt-3 grid gap-3 sm:mt-4 sm:grid-cols-2 sm:gap-4">
             <div>
               <p className="uc-eyebrow">{copy.pickLang}</p>
               <div className="mt-2 grid grid-cols-3 gap-1.5">
@@ -870,7 +876,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
 
           {/* Age confirmation + legal links */}
-          <div className="mt-4">
+          <div ref={ageSectionRef} className="mt-3 scroll-mt-4 sm:mt-4">
             <button
               type="button"
               onClick={() => {
@@ -878,7 +884,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 onToggleAgeConfirmed(next);
                 if (next) setAgeError(false);
               }}
-              className={`flex w-full items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
+              className={`flex w-full items-start gap-2.5 rounded-2xl border p-3 text-left transition sm:gap-3 sm:p-3.5 ${
                 ageError
                   ? 'border-coral-400/60 bg-coral-400/10'
                   : ageConfirmed
@@ -895,7 +901,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               >
                 {ageConfirmed && <Check className="h-3.5 w-3.5 stroke-[3]" />}
               </span>
-              <span className="text-sm leading-relaxed text-slate-300">
+              <span className="text-[13px] leading-relaxed text-slate-300 sm:text-sm">
                 {copy.ageConfirmTermsPrefix}{' '}
                 <span
                   role="button"
@@ -965,7 +971,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
 
           {/* Human verification (Turnstile when configured, local check otherwise) */}
-          <div className="mt-4">
+          <div ref={captchaSectionRef} className="mt-3 scroll-mt-4 sm:mt-4">
             <p className="uc-eyebrow flex items-center gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5 text-mint-400" />
               {copy.captchaTitle}
@@ -973,7 +979,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
             {TURNSTILE_KEY ? (
               <div
                 ref={turnstileRef}
-                className={`mt-2 flex min-h-[68px] items-center justify-center rounded-2xl border p-3 ${
+                className={`mt-2 flex min-h-[60px] items-center justify-center rounded-2xl border p-2.5 sm:min-h-[68px] sm:p-3 ${
                   captchaError ? 'border-coral-400/50 bg-coral-400/[0.06]' : 'border-white/10 bg-white/[0.02]'
                 }`}
               />
@@ -982,7 +988,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 type="button"
                 onClick={handleHumanTap}
                 disabled={captchaVerified || captchaVerifying}
-                className={`mt-2 flex min-h-[68px] w-full items-center gap-3 rounded-2xl border p-3.5 text-left transition ${
+                className={`mt-2 flex min-h-[56px] w-full items-center gap-2.5 rounded-2xl border p-2.5 text-left transition sm:min-h-[68px] sm:gap-3 sm:p-3.5 ${
                   captchaError
                     ? 'border-coral-400/60 bg-coral-400/10'
                     : captchaVerified
@@ -991,7 +997,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                 }`}
               >
                 <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition sm:h-9 sm:w-9 ${
                     captchaVerified
                       ? 'border-mint-400 bg-mint-400 text-ink-950'
                       : captchaVerifying
@@ -1029,16 +1035,23 @@ export const LandingView: React.FC<LandingViewProps> = ({
             )}
           </div>
 
-          {/* Start CTA */}
-          <button
-            type="button"
-            onClick={handleFindStranger}
-            className={`uc-btn relative mt-5 min-h-[54px] w-full overflow-hidden bg-gradient-to-r px-6 py-3.5 text-base font-extrabold shadow-[0_16px_40px_-16px_rgba(52,227,176,0.55)] ${themeStyle.accentBtn}`}
-          >
-            <span className="animate-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/25 blur-md" />
-            <span className="relative">{copy.findStranger}</span>
-            <ArrowRight className="relative h-5 w-5" />
-          </button>
+          {/* Start CTA — pinned to the bottom of the screen on mobile so no scrolling is needed */}
+          <div className="sticky bottom-0 z-20 -mx-3.5 -mb-3.5 mt-3 rounded-b-3xl border-t border-white/[0.08] bg-[#0a0c17]/95 px-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-14px_34px_-16px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:static sm:mx-0 sm:mb-0 sm:mt-5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
+            {(ageError || captchaError) && (
+              <p className="mb-2 text-center text-xs font-medium text-coral-400" role="alert">
+                {ageError ? copy.ageMustConfirm : copy.captchaMustVerify}
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleFindStranger}
+              className={`uc-btn relative min-h-[52px] w-full overflow-hidden bg-gradient-to-r px-6 py-3 text-base font-extrabold shadow-[0_16px_40px_-16px_rgba(52,227,176,0.55)] sm:min-h-[54px] sm:py-3.5 ${themeStyle.accentBtn}`}
+            >
+              <span className="animate-sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-white/25 blur-md" />
+              <span className="relative">{copy.findStranger}</span>
+              <ArrowRight className="relative h-5 w-5" />
+            </button>
+          </div>
         </div>
       </div>
     </main>
